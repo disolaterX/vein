@@ -1,6 +1,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <IOKit/IOKitLib.h>
 #import <ServiceManagement/ServiceManagement.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -10,7 +11,7 @@
 enum {
     EV_KEY_DOWN = 1, EV_KEY_UP, EV_OTHER_KEY, EV_ESCAPE, EV_TEXT, EV_FAILED, EV_MIC_LOST,
     EV_MENU_HISTORY, EV_MENU_DICTIONARY, EV_MENU_RETRY, EV_MENU_QUIT, EV_MENU_ACCESS,
-    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION,
+    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED,
 };
 
 enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
@@ -20,8 +21,6 @@ enum { RATE = 16000, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
 typedef struct { uint32_t kind; uint32_t pad; uint64_t ms; } Event;
 
 static int g_pipe[2] = {-1, -1};
-static atomic_bool g_swallow_escape;
-static atomic_bool g_right_down;
 static _Atomic float g_level;
 static _Atomic uint64_t g_first_sample_ms;
 
@@ -57,63 +56,49 @@ static void set_text(int slot, NSString *s) {
 
 #pragma mark - Shortcut
 
-static bool access_granted(void) {
-    if (!AXIsProcessTrusted()) return false;
-    if (@available(macOS 27.3, *)) {
-        // macOS 27.3 drops posted keys for apps allowed with "Choose Apps", and its SDK constants are private.
-        return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{@"AXTrustedCheckOptionTargetBundleIdentifier": @"*"});
-    }
-    return true;
+static bool access_granted(void) { return CGPreflightPostEventAccess(); }
+
+typedef unsigned __int128 Keys;
+
+static Keys keys_held(void) {
+    Keys held = 0;
+    for (CGKeyCode code = 0; code < 128; code++)
+        if ((code < kVK_RightCommand || code > kVK_Function) && CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, code)) held |= (Keys)1 << code;
+    return held;
 }
 
-static CFMachPortRef g_tap;
-
-static CGEventRef on_key(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *ctx) {
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        CGEventTapEnable(g_tap, true);
-        return event;
+static void on_modifier(NSEvent *event) {
+    static bool right_down;
+    static NSTimer *watch;
+    if (event.keyCode != kVK_RightCommand) {
+        if (right_down) post(EV_OTHER_KEY);
+        return;
     }
-    int64_t code = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
-    if (type == kCGEventFlagsChanged) {
-        if (code == kVK_RightCommand) {
-            bool down = (CGEventGetFlags(event) & NX_DEVICERCMDKEYMASK) != 0;
-            if (atomic_exchange(&g_right_down, down) != down) post(down ? EV_KEY_DOWN : EV_KEY_UP);
-        } else if (atomic_load(&g_right_down)) {
-            post(EV_OTHER_KEY);
-        }
-        return event;
-    }
-    if (code == kVK_Escape && atomic_load(&g_swallow_escape)) {
-        if (type == kCGEventKeyDown) post(EV_ESCAPE);
-        return NULL;
-    }
-    if (type == kCGEventKeyDown && atomic_load(&g_right_down)) post(EV_OTHER_KEY);
-    return event;
+    bool down = (event.modifierFlags & NX_DEVICERCMDKEYMASK) != 0;
+    if (!down && !right_down) return;
+    right_down = down;
+    [watch invalidate];
+    watch = nil;
+    post(down ? EV_KEY_DOWN : EV_KEY_UP);
+    if (!down) return;
+    Keys before = keys_held();
+    watch = [NSTimer scheduledTimerWithTimeInterval:0.015 repeats:YES block:^(NSTimer *timer) {
+        if (!(keys_held() & ~before)) return;
+        post(EV_OTHER_KEY);
+        [timer invalidate];
+    }];
 }
 
-static void run_tap(void) {
-    while (true) {
-        @autoreleasepool {
-            if (access_granted()) {
-                CGEventMask mask = CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp);
-                g_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, on_key, NULL);
-            }
-            if (g_tap) {
-                CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, g_tap, 0);
-                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
-                while (access_granted() && CFMachPortIsValid(g_tap)) {
-                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, false);
-                    if (!CGEventTapIsEnabled(g_tap)) CGEventTapEnable(g_tap, true);
-                }
-                CFMachPortInvalidate(g_tap);
-                CFRelease(source);
-                CFRelease(g_tap);
-                g_tap = NULL;
-                atomic_store(&g_right_down, false);
-            }
-        }
-        sleep(1);
-    }
+static OSStatus on_escape(EventHandlerCallRef next, EventRef event, void *ctx) {
+    post(EV_ESCAPE);
+    return noErr;
+}
+
+static void watch_keys(void) {
+    [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^(NSEvent *event) { on_modifier(event); }];
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *event) { on_modifier(event); return event; }];
+    EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
+    InstallEventHandler(GetEventDispatcherTarget(), on_escape, 1, &pressed, NULL, NULL);
 }
 
 #pragma mark - Microphone
@@ -123,6 +108,26 @@ static void run_tap(void) {
 @end
 
 static VeinMic *g_mic;
+
+static bool lid_closed(void) {
+    io_service_t power = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"));
+    if (!power) return false;
+    id closed = CFBridgingRelease(IORegistryEntryCreateCFProperty(power, CFSTR("AppleClamshellState"), NULL, 0));
+    IOObjectRelease(power);
+    return [closed boolValue];
+}
+
+static AVCaptureDevice *built_in_mic(void) { return [AVCaptureDevice deviceWithUniqueID:@"BuiltInMicrophoneDevice"]; }
+
+static AVCaptureDevice *best_mic(void) {
+    AVCaptureDevice *usual = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+    if (!lid_closed()) return built_in_mic() ?: usual;
+    if (usual && ![usual isEqual:built_in_mic()]) return usual;
+    AVCaptureDeviceDiscoverySession *found = [AVCaptureDeviceDiscoverySession
+        discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal] mediaType:AVMediaTypeAudio position:AVCaptureDevicePositionUnspecified];
+    for (AVCaptureDevice *mic in found.devices) if (![mic isEqual:built_in_mic()]) return mic;
+    return nil;
+}
 
 @implementation VeinMic
 
@@ -153,8 +158,7 @@ static VeinMic *g_mic;
 
 - (BOOL)open {
     [self close];
-    AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:@"BuiltInMicrophoneDevice"]
-        ?: [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+    AVCaptureDevice *device = best_mic();
     AVCaptureDeviceInput *input = device ? [AVCaptureDeviceInput deviceInputWithDevice:device error:nil] : nil;
     AVCaptureAudioDataOutput *output = [AVCaptureAudioDataOutput new];
     AVCaptureSession *session = [AVCaptureSession new];
@@ -195,8 +199,13 @@ void vein_record(void) {
 }
 
 uint64_t vein_first_sample_ms(void) { return atomic_load(&g_first_sample_ms); }
+bool vein_mic_shut(void) { return lid_closed() && !best_mic(); }
 float vein_level(void) { return atomic_load(&g_level); }
-void vein_swallow_escape(bool on) { atomic_store(&g_swallow_escape, on); }
+void vein_swallow_escape(bool on) {
+    static EventHotKeyRef key;
+    if (on && !key) RegisterEventHotKey(kVK_Escape, 0, (EventHotKeyID){'vein', 1}, GetEventDispatcherTarget(), 0, &key);
+    if (!on && key) { UnregisterEventHotKey(key); key = NULL; }
+}
 
 static NSData *take_audio(void) {
     os_unfair_lock_lock(&g_audio_lock);
@@ -253,6 +262,14 @@ void vein_warm(void) {
     });
 }
 
+void vein_model_language(const uint8_t *code, size_t n) {
+    NSString *name = string_from(code, n);
+    dispatch_async(g_speech_queue, ^{
+        void (*speak)(const char *) = speech_symbol("vein_speech_language");
+        if (speak) speak(name.UTF8String);
+    });
+}
+
 void vein_model_start(const uint8_t *id, size_t n) {
     NSString *name = string_from(id, n);
     dispatch_async(g_speech_queue, ^{
@@ -266,6 +283,8 @@ void vein_model_start(const uint8_t *id, size_t n) {
     });
 }
 
+static NSData *g_folder_pass;
+
 void vein_model_use(const uint8_t *id, size_t n) {
     NSString *name = string_from(id, n);
     dispatch_async(g_model_queue, ^{
@@ -278,6 +297,7 @@ void vein_model_use(const uint8_t *id, size_t n) {
         }
         dispatch_async(g_speech_queue, ^{
             adopt();
+            if (g_folder_pass && [name hasPrefix:@"/"]) [NSUserDefaults.standardUserDefaults setObject:g_folder_pass forKey:@"folder"];
             post(EV_MODEL_READY);
             unload_when_idle();
         });
@@ -342,10 +362,19 @@ void vein_choose_folder(void) {
         [NSApp activateIgnoringOtherApps:YES];
         [panel beginWithCompletionHandler:^(NSModalResponse response) {
             if (response != NSModalResponseOK) return;
+            NSData *pass = [panel.URL bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope | NSURLBookmarkCreationSecurityScopeAllowOnlyReadAccess
+                includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
+            g_folder_pass = pass;
             set_text(TEXT_FOLDER, panel.URL.path);
             post(EV_FOLDER);
         }];
     });
+}
+
+static void reopen_folder(void) {
+    NSData *pass = [NSUserDefaults.standardUserDefaults dataForKey:@"folder"];
+    if (pass) [[NSURL URLByResolvingBookmarkData:pass options:NSURLBookmarkResolutionWithSecurityScope relativeToURL:nil
+        bookmarkDataIsStale:NULL error:nil] startAccessingSecurityScopedResource];
 }
 
 static NSString *last_audio_path(void) { return [support_dir() stringByAppendingPathComponent:@"last-recording.f32"]; }
@@ -430,13 +459,29 @@ void vein_copy(const uint8_t *text, size_t n) {
     [board setString:string_from(text, n) forType:NSPasteboardTypeString];
 }
 
+@interface VeinText : NSObject <NSPasteboardItemDataProvider>
+@property NSString *text;
+@property BOOL taken;
+@end
+
+@implementation VeinText
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    self.taken = YES;
+    [item setString:self.text forType:type];
+}
+@end
+
 bool vein_paste(const uint8_t *text, size_t n) {
     if (!access_granted()) { vein_copy(text, n); return false; }
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     NSArray *saved = copy_items(board);
+    VeinText *mine = [VeinText new];
+    mine.text = string_from(text, n);
+    NSPasteboardItem *item = [NSPasteboardItem new];
+    [item setDataProvider:mine forTypes:@[NSPasteboardTypeString]];
+    [item setString:@"" forType:@"org.nspasteboard.TransientType"];
     [board clearContents];
-    [board setString:string_from(text, n) forType:NSPasteboardTypeString];
-    [board setString:@"" forType:@"org.nspasteboard.TransientType"];
+    [board writeObjects:@[item]];
     NSInteger stamp = board.changeCount;
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     for (int down = 1; down >= 0; down--) {
@@ -449,7 +494,12 @@ bool vein_paste(const uint8_t *text, size_t n) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (board.changeCount != stamp) return;
         [board clearContents];
-        if (saved.count) [board writeObjects:saved];
+        if (mine.taken) {
+            if (saved.count) [board writeObjects:saved];
+        } else {
+            [board setString:mine.text forType:NSPasteboardTypeString];
+            post(EV_NOT_PASTED);
+        }
     });
     return true;
 }
@@ -479,7 +529,7 @@ static VeinMenu *g_menu;
     self.item.button.image = icon;
     self.item.menu = [NSMenu new];
     self.item.menu.delegate = self;
-    self.access = [self add:@"Allow shortcut and paste…" event:EV_MENU_ACCESS];
+    self.access = [self add:@"Allow paste…" event:EV_MENU_ACCESS];
     [self add:@"History" event:EV_MENU_HISTORY];
     [self add:@"Settings…" event:EV_MENU_SETTINGS];
     [self add:@"Edit dictionary" event:EV_MENU_DICTIONARY];
@@ -522,8 +572,9 @@ int32_t vein_start(void) {
     g_actions = [NSMutableArray array];
     void (*ui)(void (*)(const char *)) = speech_symbol("vein_ui_start");
     if (ui) ui(picked);
-    [NSThread detachNewThreadWithBlock:^{ run_tap(); }];
+    reopen_folder();
     dispatch_async(dispatch_get_main_queue(), ^{
+        watch_keys();
         g_menu = [VeinMenu new];
         [g_menu build];
         [NSDistributedNotificationCenter.defaultCenter addObserver:g_menu selector:@selector(lookChanged)
@@ -546,14 +597,17 @@ bool vein_dark(void) {
 bool vein_access(void) { return access_granted(); }
 
 void vein_request_access(void) {
-    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt: @YES});
+    CGRequestPostEventAccess();
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
 }
 
 uint32_t vein_mic_access(void) {
     AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
-    if (status == AVAuthorizationStatusNotDetermined) [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {}];
     return status == AVAuthorizationStatusAuthorized ? 1 : status == AVAuthorizationStatusNotDetermined ? 2 : 0;
+}
+
+void vein_ask_mic(void) {
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {}];
 }
 
 void vein_open_mic_settings(void) {

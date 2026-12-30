@@ -62,6 +62,7 @@ priv const TAP_MS: u64 = 400
 priv const SHORTEST_MS: u64 = 300
 priv const TICK_MS: i64 = 33
 priv const MIC_WAIT_TICKS: u64 = 90
+priv const LID_NOTE: str = "Lid is closed, mic is off"
 priv const SHOWN: u64 = 200
 
 @derive(Copy, Eq, Show)
@@ -92,6 +93,20 @@ priv fn go_idle(mut s: State) needs { Mac } {
     Mac.swallow_escape(false)
 }
 
+priv fn place(mut s: State) needs { Mac } {
+    let w: f32 = 0.0
+    let h: f32 = 0.0
+    Mac.screen(mut s.x, mut s.y, mut w, mut h)
+    s.x += w / 2.0
+    s.y += 18.0
+}
+
+priv fn refuse(mut s: State, why: str, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    place(mut s)
+    Mac.sound(FAIL_SOUND)
+    show_note(mut s, why, mut cmds)
+}
+
 priv fn start(mut s: State, ms: u64) needs { Mac, std.sys.Env, std.sys.Fs } {
     Mac.record()
     Mac.warm()
@@ -104,11 +119,7 @@ priv fn start(mut s: State, ms: u64) needs { Mac, std.sys.Env, std.sys.Fs } {
     s.down_ms = ms
     s.ticks = 0
     s.bars = [0.0; 13]
-    let w: f32 = 0.0
-    let h: f32 = 0.0
-    Mac.screen(mut s.x, mut s.y, mut w, mut h)
-    s.x += w / 2.0
-    s.y += 18.0
+    place(mut s)
     s.dict = load_dictionary()
 }
 
@@ -149,7 +160,7 @@ priv fn deliver(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, 
     s.retrying = false
     let text = clean(read_text(TEXT_HEARD), s.dict)
     if text.is_empty() {
-        show_note(mut s, "Didn't hear anything", mut cmds)
+        show_note(mut s, if Mac.mic_shut() { LID_NOTE } else { "Didn't hear anything" }, mut cmds)
         return
     }
     let entry = Entry { at: now_s(), secs, text: text.clone() }
@@ -246,7 +257,22 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     if kind <= EV_ESCAPE {
         let held_ms = if ms > s.down_ms { ms - s.down_ms } else { 0 }
         match decide(s.phase, s.held, s.latched, kind, held_ms) {
-            .Start => start(mut s, ms)
+            .Start => {
+                s.mic = Mac.mic_access()
+                if s.no_model {
+                    refuse(mut s, "Download a speech model first", mut cmds)
+                    open_window(mut s)
+                    show_page(mut s, .Settings)
+                } else if s.mic != 1 {
+                    if s.mic == 2 { Mac.ask_mic() }
+                    refuse(mut s, "Allow the microphone first", mut cmds)
+                    open_window(mut s)
+                } else if Mac.mic_shut() {
+                    refuse(mut s, LID_NOTE, mut cmds)
+                } else {
+                    start(mut s, ms)
+                }
+            }
             .Latch => { s.latched = true; s.held = false }
             .Finish => finish(mut s, ms)
             .Cancel => cancel(mut s)
@@ -264,6 +290,7 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     if kind == EV_LOOK { s.system_dark = Mac.dark() }
     if kind == EV_ACTION { on_action(mut s, read_text(TEXT_ACTION)) }
     if kind == EV_TEXT { deliver(mut s, mut cmds) }
+    if kind == EV_NOT_PASTED && s.phase == .Idle { show_note(mut s, "Copied, press ⌘V", mut cmds) }
     if kind == EV_FAILED {
         s.retrying = false
         Mac.sound(FAIL_SOUND)
@@ -280,7 +307,10 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     }
     if kind == EV_MENU_HISTORY { open_window(mut s); s.page = .History }
     if kind == EV_MENU_SETTINGS { open_window(mut s); show_page(mut s, .Settings) }
-    if kind == EV_MENU_DICTIONARY { Mac.open_path(std.bytes.of_str(dictionary_path())) }
+    if kind == EV_MENU_DICTIONARY {
+        let _ = try create_dictionary()
+        Mac.open_path(std.bytes.of_str(dictionary_path()))
+    }
     if kind == EV_MENU_ACCESS { Mac.request_access() }
     if kind == EV_MENU_QUIT { cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
@@ -326,12 +356,12 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
         if i < s.history.len() { Mac.copy(std.bytes.of_str(s.history[i].text)) }
     }
     if name == "access" { Mac.request_access() }
-    if name == "mic" { s.mic = Mac.mic_access(); if s.mic == 0 { Mac.open_mic_settings() } }
+    if name == "mic" { if s.mic == 2 { Mac.ask_mic() } else { Mac.open_mic_settings() } }
     if name == "look" { s.settings.look = value.clone(); save(mut s) }
     if name == "colour" { s.settings.colour = value.clone(); save(mut s) }
     if name == "pill" { s.settings.pill = value.clone(); save(mut s) }
     if name == "size" { s.settings.size = value.clone(); save(mut s) }
-    if name == "language" { s.settings.language = value.clone(); save(mut s) }
+    if name == "language" { s.settings.language = value.clone(); Mac.model_language(std.bytes.of_str(value)); save(mut s) }
     if name == "accent" { s.settings.accent = value.clone(); save(mut s) }
     if name == "use" { use_model(mut s, value, s.settings.folder.clone()) }
     if name == "stop" { Mac.model_stop_download() }
@@ -372,7 +402,7 @@ priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac,
         }
         .Tick => { tick(mut s, mut cmds); return }
         .HideNote(no) => if s.phase == .Note && s.note_no == no { go_idle(mut s) }
-        .Recheck => { s.can_paste = Mac.access(); if s.mic != 0 { s.mic = Mac.mic_access() } }
+        .Recheck => { s.can_paste = Mac.access(); s.mic = Mac.mic_access() }
         .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
         .Quit => cmds.quit()
     }
@@ -401,8 +431,9 @@ pub fn main() -> u8 {
         s.settings = load_settings()
         s.can_paste = Mac.access()
         s.mic = Mac.mic_access()
-        if !s.can_paste || s.mic != 1 { open_window(mut s) }
+        if s.mic != 1 { open_window(mut s) }
         s.loads = 1
+        Mac.model_language(std.bytes.of_str(s.settings.language))
         Mac.model_start(std.bytes.of_str(model_key(s.settings)))
         s.system_dark = Mac.dark()
         publish(mut s)

@@ -20,12 +20,16 @@ struct Screen: Decodable, Equatable {
     let models: [Model]
     let busy, loading, checking: Bool
     let updates, problem: String
-    let can_paste, can_hear: Bool
+    let can_paste, can_hear, mic_refused: Bool
     let today, week, all: Int
     let said: [Said]
 
+    var offers_paste: Bool { can_hear && !can_paste && page == "settings" && all > 0 }
     var rgb: Int { colours.first { $0.id == settings.colour }?.rgb ?? 0 }
 }
+
+/// Quieter than the main text, but still easy to read on glass.
+private let soft = Color.primary.opacity(0.72)
 
 extension EnvironmentValues { @Entry var theme = Color.accentColor }
 
@@ -102,7 +106,7 @@ struct WindowView: View {
         if let screen = model.screen {
             NavigationStack {
                 page(screen)
-                    .safeAreaInset(edge: .top) { if !screen.can_paste || !screen.can_hear { SetupView(screen: screen) } }
+                    .safeAreaInset(edge: .top) { if screen.offers_paste || !screen.can_hear { SetupView(screen: screen) } }
                     .navigationTitle("Vein")
                     .toolbar { tabs(screen) }
             }
@@ -144,40 +148,44 @@ struct Behind: NSViewRepresentable {
 
 struct SetupView: View {
     let screen: Screen
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 10) {
-            if !screen.can_paste {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Let Vein use the right Command key and paste").font(.headline)
-                    Text("1.  Click Open Settings below.")
-                    Text("2.  Scroll to the bottom of the app list and click the small + button.")
-                    Text("3.  Open Applications and choose Vein.")
-                    Text("4.  Pick Override System Protections. Choose Apps won't work.")
-                    Text("5.  Click OK on all five items, then Allow System & App Protection Override.")
-                    Text("This box goes away by itself when it's done.").font(.callout).foregroundStyle(.secondary)
-                    Button("Open Settings") { tell("access") }.buttonStyle(.glassProminent).tint(theme)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        if !screen.can_hear {
+            card("Let Vein use the microphone") {
+                Text(screen.mic_refused
+                    ? "Vein is off in System Settings. Turn it on under Privacy & Security, Microphone."
+                    : "Vein listens only while you hold the right ⌘ key. Your voice stays on this Mac.")
+                action(screen.mic_refused ? "Open System Settings" : "Continue", "mic")
             }
-            if !screen.can_hear {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Let Vein use the microphone").font(.headline)
-                        Text("macOS asks once. If you said no, turn Vein on under Privacy & Security, Microphone.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Allow") { tell("mic") }.buttonStyle(.glassProminent).tint(theme)
+        } else {
+            card("Optional: let Vein paste for you") {
+                Text("Without this, Vein copies your words and you press ⌘V. That works too.")
+                if #available(macOS 27.3, *) {
+                    Text("1.  Click Open System Settings, then the small + button under the app list.")
+                    Text("2.  Choose Vein in Applications.")
+                    Text("3.  Pick “Override System Protections” and allow it. “Choose Apps” won't work.")
+                } else {
+                    Text("Click Open System Settings and turn on Vein in the list.")
                 }
-                .padding(16)
-                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                action("Open System Settings", "access")
             }
         }
+    }
+
+    private func card(_ title: String, @ViewBuilder _ rest: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title).font(.headline)
+            rest()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
         .padding(.horizontal, 20)
+    }
+
+    private func action(_ title: String, _ name: String) -> some View {
+        Button(title) { tell(name) }
+            .buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(Color(rgb: screen.rgb)).padding(.top, 5)
     }
 }
 
@@ -189,12 +197,12 @@ struct HistoryView: View {
         List {
             HStack(spacing: 12) {
                 total(screen.today, "words today")
-                total(screen.week, "last 7 days")
+                total(screen.week, "words in 7 days")
                 total(screen.all, "words in all")
             }
             .listRowSeparator(.hidden)
             if screen.said.isEmpty {
-                Text(query.isEmpty ? "Press right Command and speak." : "Nothing matches.").foregroundStyle(.secondary)
+                Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.").foregroundStyle(soft)
             }
             ForEach(screen.said) { SaidView(said: $0) }
         }
@@ -207,10 +215,10 @@ struct HistoryView: View {
     private func total(_ count: Int, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(count, format: .number).font(.title2.weight(.semibold))
-            Text(label).font(.callout).foregroundStyle(.secondary)
+            Text(label).font(.callout).foregroundStyle(soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
+        .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
     }
 }
@@ -225,7 +233,7 @@ struct SaidView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(said.text)
-                Text(said.when).font(.caption).foregroundStyle(.secondary)
+                Text(said.when).font(.caption).foregroundStyle(soft)
             }
             Spacer()
             if hovered || copied {
@@ -272,7 +280,7 @@ struct SettingsView: View {
                 choice("I dictate in", "language", screen.settings.language, screen.languages)
                 if screen.settings.language == "en" { choice("My accent", "accent", screen.settings.accent, screen.accents) }
                 if screen.loading {
-                    Text("Getting the model ready. The first time can take a minute or more.").foregroundStyle(.secondary)
+                    Text("Getting the model ready. The first time can take a minute or more.").foregroundStyle(soft)
                 }
                 if !screen.problem.isEmpty { Label(screen.problem, systemImage: "exclamationmark.triangle") }
                 ForEach(screen.models) { ModelView(model: $0, busy: screen.busy) }
@@ -282,13 +290,19 @@ struct SettingsView: View {
                     Text("Speech model")
                     Spacer()
                     if screen.checking { ProgressView().controlSize(.small) }
-                    Text(screen.updates).font(.callout).foregroundStyle(.secondary)
-                    Button("Check for updates") { tell("check") }.buttonStyle(.glass).disabled(screen.busy)
+                    Text(screen.updates).font(.callout).foregroundStyle(soft)
+                    Button("Check for model updates") { tell("check") }.buttonStyle(.glass).disabled(screen.busy)
                 }
             } footer: {
                 Text("Models run on this Mac. Your voice is never uploaded. All are free and come from Hugging Face. TinyASR is under Apache 2.0, the rest under CC BY 4.0.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(soft)
             }
+            .listRowBackground(Card())
+            Section {
+                Link("Privacy Policy", destination: URL(string: "https://github.com/disolaterX/vein/blob/main/PRIVACY.md")!)
+                Link("Help", destination: URL(string: "https://github.com/disolaterX/vein/blob/main/SUPPORT.md")!)
+            }
+            .tint(theme)
             .listRowBackground(Card())
         }
         .formStyle(.grouped)
@@ -300,7 +314,7 @@ struct SettingsView: View {
         Picker(title, selection: Binding(get: { chosen }, set: { tell(name, $0) })) {
             ForEach(all) { Text($0.label).tag($0.id) }
         }
-        .tint(theme)
+        .tint(Color(rgb: screen.rgb))
     }
 
     private func swatch(_ colour: Screen.Colour) -> some View {
@@ -317,7 +331,7 @@ struct SettingsView: View {
         LabeledContent {
             HStack {
                 if screen.settings.model == "own" {
-                    Text(screen.loading ? "Loading…" : "In use").foregroundStyle(.secondary)
+                    Text(screen.loading ? "Loading…" : "In use").foregroundStyle(soft)
                 } else if !screen.settings.folder.isEmpty {
                     Button("Use") { tell("use", "own") }.buttonStyle(.glass).disabled(screen.busy)
                 }
@@ -326,6 +340,7 @@ struct SettingsView: View {
         } label: {
             Text("Your own model")
             Text(screen.settings.folder.isEmpty ? "A folder with a Parakeet model in Core ML format." : screen.settings.folder)
+                .foregroundStyle(soft)
         }
     }
 }
@@ -345,7 +360,7 @@ struct ModelView: View {
                         ProgressView(value: Double(model.percent), total: 100).frame(width: 90).tint(theme)
                     } else {
                         ProgressView().controlSize(.small)
-                        Text(model.percent == 0 ? "Downloading…" : "Preparing…").foregroundStyle(.secondary)
+                        Text(model.percent == 0 ? "Downloading…" : "Preparing…").foregroundStyle(soft)
                     }
                     Button("Cancel") { tell("stop") }.buttonStyle(.glass)
                 case "missing":
@@ -357,7 +372,7 @@ struct ModelView: View {
                             .labelStyle(.iconOnly).buttonStyle(.glass).disabled(busy)
                         Button("Use") { tell("use", model.id) }.buttonStyle(.glass).disabled(busy)
                     } else {
-                        Text(model.state == "loading" ? "Loading…" : "In use").foregroundStyle(.secondary)
+                        Text(model.state == "loading" ? "Loading…" : "In use").foregroundStyle(soft)
                     }
                 }
             }
@@ -367,7 +382,7 @@ struct ModelView: View {
                 if model.best { badge("Best match") }
                 if model.fastest { badge("Fastest") }
             }
-            Text(model.note).foregroundStyle(.secondary)
+            Text(model.note).foregroundStyle(soft)
             if model.knows {
                 HStack(spacing: 14) {
                     meter("Accuracy", model.accuracy).help("About \(model.right) of 100 words right in casual talk")
@@ -375,7 +390,7 @@ struct ModelView: View {
                 }
                 .padding(.top, 2)
             } else {
-                Text("Doesn't know this language.")
+                Text("Doesn't know this language.").foregroundStyle(soft)
             }
         }
         .confirmationDialog("Delete \(model.name)?", isPresented: $asking) {
@@ -392,7 +407,7 @@ struct ModelView: View {
 
     private func meter(_ title: String, _ steps: Int) -> some View {
         HStack(spacing: 5) {
-            Text(title)
+            Text(title).foregroundStyle(soft)
             HStack(spacing: 2) {
                 ForEach(0..<5, id: \.self) { Capsule().fill($0 < steps ? AnyShapeStyle(theme) : AnyShapeStyle(.quaternary)).frame(width: 12, height: 4) }
             }

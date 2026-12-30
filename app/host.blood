@@ -7,8 +7,10 @@ pub extern service Mac {
     fn access() -> bool = "vein_access"
     fn request_access() = "vein_request_access"
     fn mic_access() -> u32 = "vein_mic_access"
+    fn ask_mic() = "vein_ask_mic"
     fn open_mic_settings() = "vein_open_mic_settings"
     fn record() = "vein_record"
+    fn mic_shut() -> bool = "vein_mic_shut"
     fn first_sample_ms() -> u64 = "vein_first_sample_ms"
     fn level() -> f32 = "vein_level"
     fn swallow_escape(on: bool) = "vein_swallow_escape"
@@ -24,6 +26,7 @@ pub extern service Mac {
     fn window(json: [u8], front: bool) = "vein_window"
     fn dark() -> bool = "vein_dark"
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "vein_screen"
+    fn model_language(code: [u8]) = "vein_model_language"
     fn model_start(id: [u8]) = "vein_model_start"
     fn model_use(id: [u8]) = "vein_model_use"
     fn model_installed(id: [u8]) -> bool = "vein_model_installed"
@@ -59,6 +62,7 @@ pub const EV_LOOK: u32 = 20
 pub const EV_CHECKED: u32 = 21
 pub const EV_CHECK_FAILED: u32 = 22
 pub const EV_ACTION: u32 = 23
+pub const EV_NOT_PASTED: u32 = 24
 
 pub const TEXT_HEARD: u32 = 0
 pub const TEXT_FOLDER: u32 = 1

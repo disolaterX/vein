@@ -54,7 +54,7 @@ A Mac with Apple silicon and macOS 26 or later.
 3. Optional: put `VEIN_IDENTITY="<your signing identity>"` in `local.env`. Without it macOS asks for the permissions again after every build.
 4. Run `./build.sh install`.
 
-On first start Vein asks for the microphone, and for permission to use the right ⌘ key and paste. It shows the steps.
+On first start Vein asks for the microphone. It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
 
 ## How it's made
 

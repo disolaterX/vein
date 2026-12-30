@@ -44,6 +44,7 @@ pub struct Screen {
     pub problem: str
     pub can_paste: bool
     pub can_hear: bool
+    pub mic_refused: bool
     pub today: u64
     pub week: u64
     pub all: u64
@@ -102,7 +103,7 @@ pub fn screen_json(s: State) -> str {
         page: if s.page == .Settings { "settings" } else { "history" }, settings: s.settings.clone()
         looks: looks(), pills: pills(), sizes: sizes(), languages: choices(languages()), accents: choices(accents()), colours: colours(), models: rows(s)
         busy: s.downloading.is_some() || s.checking || s.loads > 0, loading: s.loads > 0, checking: s.checking
-        updates: updates_note(s), problem: s.model_error.clone(), can_paste: s.can_paste, can_hear: s.mic == 1
+        updates: updates_note(s), problem: s.model_error.clone(), can_paste: s.can_paste, can_hear: s.mic == 1, mic_refused: s.mic == 0
         today: s.totals.today, week: s.totals.week, all: s.totals.all, said
     })
 }

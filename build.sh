@@ -14,9 +14,10 @@ strip -x "$APP/Contents/Frameworks/libVeinSpeech.dylib" 2>/dev/null
 (cd app && "$BLOOD" build vein.main -o "$APP/Contents/MacOS/Vein")
 cp -f vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
 cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
+cp -f bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/*.md "$APP/Contents/Resources/"
 [ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
 
-cat > "$APP/Contents/Info.plist" <<'P'
+cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -25,8 +26,14 @@ cat > "$APP/Contents/Info.plist" <<'P'
 <key>CFBundleIdentifier</key><string>com.disolaterx.vein</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Vein</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>${VERSION:-1.0}</string>
+<key>CFBundleVersion</key><string>${BUILD:-1}</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>NSHumanReadableCopyright</key><string>© 2026 disolaterX. MIT licence.</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAppSleepDisabled</key><true/>

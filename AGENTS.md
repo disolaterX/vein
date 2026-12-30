@@ -16,7 +16,7 @@ Dictation for macOS: press right Command, speak, and the text is pasted where yo
 - The compiler is `vendor/toolchain/blood` (not on `PATH`, not in git). Its guide: `vendor/toolchain/blood guide list`.
 - Run `blood check`, `blood lint` and `blood pkg` inside `app/`.
 - `vendor/tinyasr/libtinyasr.a` is not in git. To rebuild it: check out `dkaraush/tinyasr` at `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`, run `MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --release --features c-api`, then copy `target/release/libtinyasr.a` and `LICENSE` there, and `include/tinyasr.h` to `bridge/Sources/CTinyASR/include/`.
-- `VEIN_IDENTITY` in `local.env` (not in git) is the signing identity; without it the build is signed ad hoc. Sign with the same identity every time: macOS ties the microphone and shortcut permissions to it.
+- `VEIN_IDENTITY` in `local.env` (not in git) is the signing identity; without it the build is signed ad hoc. Sign with the same identity every time: macOS ties the microphone and paste permissions to it.
 
 ## Data
 
@@ -26,9 +26,15 @@ Parakeet models are in `~/Library/Application Support/FluidAudio/Models`, TinyAS
 
 macOS prepares each new model once per app, which can take a minute. `prepare` in `Engine.swift` does that beside the current model, so dictation keeps working.
 
-## macOS 27.3 permission
+## Keys and paste
 
-Vein needs System & App Protection Override with "Override System Protections". With "Choose Apps", macOS reports it as allowed but drops the shortcut and the paste.
+The shortcut needs no permission: `watch_keys` in `host.m` hears modifier keys only, and Esc is a hotkey that exists while recording. Don't add an event tap or the Accessibility API; the App Store sandbox refuses both.
+
+Pasting needs event posting access. Without it Vein copies the text. On macOS 27.3 that is System & App Protection Override with "Override System Protections".
+
+## App Store build
+
+`./store.sh VERSION BUILD` makes the signed, sandboxed package in `build/store` from a committed tree. It needs `vendor/vein.provisionprofile` and `VEIN_INSTALLER_KEYCHAIN` in `local.env`.
 
 ## Licence
 
