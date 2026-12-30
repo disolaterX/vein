@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vein: free, private voice dictation for Mac</title>
+<meta name="description" content="Hold right Command, speak, let go. Vein turns your voice into text on your Mac, offline and free. Eight open speech models, rated for 19 English accents.">
+<link rel="canonical" href="https://disolaterx.github.io/vein/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://disolaterx.github.io/vein/">
+<meta property="og:title" content="Vein: say it, it's text">
+<meta property="og:description" content="Free, private voice dictation for Mac. Your voice never leaves it.">
+<meta property="og:image" content="https://disolaterx.github.io/vein/site/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vein. Say it. It's text.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#dc2626">
+<link rel="icon" href="site/favicon.png">
+<link rel="apple-touch-icon" href="site/touch.png">
+<link rel="preload" href="site/vein-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vein","description":"Private voice dictation for Mac. Speech is turned into text on the Mac and never uploaded.","operatingSystem":"macOS 26","applicationCategory":"UtilitiesApplication","url":"https://disolaterx.github.io/vein/","downloadUrl":"https://github.com/disolaterX/vein/releases/latest","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+</head>
+<body>
+<svg class="line" aria-hidden="true"><path></path></svg>
+
+<nav aria-label="Main">
+  <a class="brand" href="#top"><img src="site/icon.webp" width="40" height="40" alt="">Vein</a>
+  <div class="links">
+    <a href="#accents">Accents</a>
+    <a href="#keys">Shortcuts</a>
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/disolaterX/vein">GitHub</a>
+  </div>
+</nav>
+
+<main id="top">
+  <header class="hero">
+    <h1 aria-label="Say it. It's text."><span aria-hidden="true">Say it.</span><span aria-hidden="true">It's text.</span></h1>
+    <p class="lead">Hold right ⌘, speak, let go. Your words appear where you're typing, and your voice never leaves your Mac.</p>
+    <div class="cta">
+      <a class="button" href="https://github.com/disolaterX/vein/releases/latest/download/Vein.zip">Download for Mac</a>
+      <a class="quiet" href="https://github.com/disolaterX/vein">See the code</a>
+    </div>
+    <div class="stage">
+      <svg class="voice" aria-hidden="true"><path></path></svg>
+      <button class="key talk" type="button" aria-describedby="demo-note"><b aria-hidden="true">⌘</b><span>command</span></button>
+      <p class="said">Running ten minutes late. Start without me.</p>
+      <p class="note" id="demo-note">Try it. Hold this key, or right ⌘ on your keyboard. It's only a demo, so this page can't hear you.</p>
+    </div>
+  </header>
+
+  <section class="stays" data-line="97.5,24 97.5,58 70,90" data-line-small="97,6 98,34 50,80">
+    <div>
+      <h2>Your voice stays on your Mac.</h2>
+      <p>Vein writes on your own machine. There's no account and no server, and nothing you say is uploaded. Download a speech model once, then turn Wi-Fi off and keep talking.</p>
+    </div>
+    <img src="site/history.webp" width="1280" height="1440" loading="lazy" alt="Vein's History window in dark mode, with words dictated today, this week and in all, and a searchable list of past dictations">
+  </section>
+
+  <section class="accents" id="accents" data-line="1.8,12 1.8,84" data-line-small="2,3 1.5,50 1.5,97">
+    <h2>Rated for your accent.</h2>
+    <p>Choose how you speak English. These are real results for each model, from recorded conversations in that accent.</p>
+    <div class="chips" role="radiogroup" aria-label="Your accent"></div>
+    <ol class="models"></ol>
+    <p class="small">Each bar is one word out of 100. A dot is a word the model got wrong. Casual talk is harder than dictation, so expect better in daily use. <a href="https://github.com/disolaterX/vein/blob/main/tools/accents.md">How this was measured</a></p>
+  </section>
+
+  <section class="keys" id="keys" data-line="97.6,30 97.6,84" data-line-small="50,1 98.5,14 98.5,92">
+    <h2>Any key you like.</h2>
+    <p>One key, several together, or a combination with Space. Press some.</p>
+    <div class="board" role="group" aria-label="Shortcut keys">
+      <button class="key" type="button" data-key="fn" data-code="Fn"><b aria-hidden="true"></b><span>fn</span></button>
+      <button class="key" type="button" data-key="left ⌃" data-code="ControlLeft"><b aria-hidden="true">⌃</b><span>control</span></button>
+      <button class="key" type="button" data-key="left ⌥" data-code="AltLeft"><b aria-hidden="true">⌥</b><span>option</span></button>
+      <button class="key wide" type="button" data-key="left ⌘" data-code="MetaLeft"><b aria-hidden="true">⌘</b><span>command</span></button>
+      <button class="key space" type="button" data-key="Space" data-code="Space"><span>space</span></button>
+      <button class="key wide" type="button" data-key="right ⌘" data-code="MetaRight"><b aria-hidden="true">⌘</b><span>command</span></button>
+      <button class="key" type="button" data-key="right ⌥" data-code="AltRight"><b aria-hidden="true">⌥</b><span>option</span></button>
+    </div>
+    <div class="ways">
+      <div class="chips" role="radiogroup" aria-label="How to start"></div>
+      <svg class="press" aria-hidden="true"><path></path></svg>
+      <p class="how" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section class="look" data-line="72,9 30,50 6,90" data-line-small="98.5,45 40,64">
+    <img src="site/blood.webp" width="1280" height="1440" loading="lazy" alt="Vein's Settings window in dark mode, showing the shortcut, look and speech model choices">
+    <div>
+      <h2>Six colours. Try one.</h2>
+      <p>The app and this page change together. Vein also comes in light and dark, with four styles of recording pill in three sizes.</p>
+      <div class="swatches" role="radiogroup" aria-label="Colour"></div>
+    </div>
+  </section>
+
+  <section class="more" data-line="1.8,12 1.8,88" data-line-small="1.5,20 1.5,90">
+    <h2>Made for all-day use.</h2>
+    <div class="grid">
+      <article class="past">
+        <h3>Find what you said last week</h3>
+        <p>Every dictation is kept on your Mac, with search and a copy button.</p>
+        <img src="site/history-light.webp" width="1280" height="1440" loading="lazy" alt="">
+      </article>
+      <article class="sounds">
+        <h3>Hear it start and stop</h3>
+        <p>Two soft notes up when it listens, two down when it stops. Have a listen.</p>
+        <div class="chips"><button type="button" data-sound="start">Start</button><button type="button" data-sound="stop">Stop</button><button type="button" data-sound="fail">Error</button></div>
+      </article>
+      <article class="names">
+        <h3>Teach it names</h3>
+        <p>Add words it should know, or fix what it mishears.</p>
+        <p class="rules"><span>Priyanka</span><span>post grass <i>becomes</i> Postgres</span></p>
+      </article>
+      <article class="esc">
+        <h3>Changed your mind?</h3>
+        <p>Esc throws the recording away.</p>
+        <span class="key" aria-hidden="true"><span>esc</span></span>
+      </article>
+      <article class="open">
+        <p class="big">8 models</p>
+        <div>
+          <h3>From 38 MB to 632 MB</h3>
+          <p>Telegram's TinyASR is the smallest, and Parakeet Ultra scores best overall. Switch, update or delete them in Settings, or bring your own Parakeet model.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="questions" id="questions" data-line="1.8,20 1.8,72" data-line-small="1.5,20 2,90">
+    <h2>Questions</h2>
+    <div>
+      <details open><summary>Which Macs does it run on?</summary><p>Any Mac with Apple silicon (M1 or later) and macOS 26 or later.</p></details>
+      <details><summary>How do I install it?</summary><p>Download it, open the zip and drag Vein to Applications. It is signed, and checked by Apple. On first start, allow the microphone and download a speech model.</p></details>
+      <details><summary>How fast is it?</summary><p>About 20 words become text in a tenth of a second on an M5 Mac with Parakeet Ultra, the default model.</p></details>
+      <details><summary>Does it work in every app?</summary><p>Yes. Vein copies your words, so you can paste them anywhere. If you allow it, Vein also pastes them for you.</p></details>
+      <details><summary>Which languages can I use?</summary><p>English works best. Three of the models also know other European languages, and Hindi has its own small model, which is less accurate.</p></details>
+      <details><summary>What does it send over the internet?</summary><p>Only requests to Hugging Face, to download speech models and check them for updates. Your voice and your text are never sent. <a href="https://github.com/disolaterX/vein/blob/main/PRIVACY.md">Privacy policy</a></p></details>
+    </div>
+  </section>
+
+  <section class="end">
+    <img src="site/icon.webp" width="148" height="148" loading="lazy" alt="Vein's icon, a red drop with a white sound wave">
+    <h2>Free. All of it.</h2>
+    <p>No account, no ads, no trial. The code is public under the MIT licence.</p>
+    <a class="button" href="https://github.com/disolaterX/vein/releases/latest/download/Vein.zip">Download for Mac</a>
+    <p class="small">13 MB. Needs Apple silicon and macOS 26.</p>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/disolaterX/vein">GitHub</a>
+  <a href="https://github.com/disolaterX/vein/blob/main/PRIVACY.md">Privacy</a>
+  <a href="https://github.com/disolaterX/vein/blob/main/SUPPORT.md">Support</a>
+  <a href="https://github.com/disolaterX/vein#credits">Credits</a>
+  <a href="https://x.com/disolaterx">X</a>
+</footer>
+
+<div class="pill" aria-hidden="true"></div>
+<script src="site/site.js"></script>
+</body>
+</html>
