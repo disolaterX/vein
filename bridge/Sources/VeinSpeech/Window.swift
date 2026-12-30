@@ -281,12 +281,12 @@ struct SettingsView: View {
             }
             .listRowBackground(Card())
             Section {
-                choice("Appearance", "look", screen.settings.look, screen.looks).pickerStyle(.segmented)
+                choice("Appearance", "look", screen.settings.look, screen.looks, filled: true).pickerStyle(.segmented)
                 LabeledContent("Colour") {
                     HStack(spacing: 10) { ForEach(screen.colours) { swatch($0) } }
                 }
-                choice("Recording pill", "pill", screen.settings.pill, screen.pills).pickerStyle(.segmented)
-                choice("Pill size", "size", screen.settings.size, screen.sizes).pickerStyle(.segmented)
+                choice("Recording pill", "pill", screen.settings.pill, screen.pills, filled: true).pickerStyle(.segmented)
+                choice("Pill size", "size", screen.settings.size, screen.sizes, filled: true).pickerStyle(.segmented)
             } header: {
                 Text("Look")
             }
@@ -322,14 +322,15 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.02)], startPoint: .top, endPoint: .bottom))
         .buttonBorderShape(.capsule)
     }
 
-    private func choice(_ title: String, _ name: String, _ chosen: String, _ all: [Screen.Choice]) -> some View {
+    private func choice(_ title: String, _ name: String, _ chosen: String, _ all: [Screen.Choice], filled: Bool = false) -> some View {
         Picker(title, selection: Binding(get: { chosen }, set: { tell(name, $0) })) {
             ForEach(all) { Text($0.label).tag($0.id) }
         }
-        .tint(Color(rgb: screen.rgb))
+        .tint(filled ? Color(rgb: screen.rgb) : theme)
     }
 
     private func swatch(_ colour: Screen.Colour) -> some View {
