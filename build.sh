@@ -6,6 +6,7 @@ BLOOD="$ROOT/vendor/toolchain/blood"
 [ -f local.env ] && . ./local.env
 IDENTITY="${VEIN_IDENTITY:--}"
 APP="$ROOT/build/Vein.app"
+rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
 
 (cd bridge && swift build -c release)
@@ -13,8 +14,11 @@ cp -f bridge/.build/release/libVeinSpeech.dylib "$APP/Contents/Frameworks/"
 strip -x "$APP/Contents/Frameworks/libVeinSpeech.dylib" 2>/dev/null
 (cd app && "$BLOOD" build vein.main -o "$APP/Contents/MacOS/Vein")
 cp -f vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
+cp -f licences/Rust-LICENSE-MIT.txt "$APP/Contents/Resources/"
+for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cp -f "vendor/toolchain/$f" "$APP/Contents/Resources/Blood-$f"; done
 cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
 cp -f bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/*.md "$APP/Contents/Resources/"
+cp -Rf bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/KokoroANE-v3 "$APP/Contents/Resources/KokoroANE-v3-licences"
 [ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<P

@@ -154,7 +154,7 @@ struct SetupView: View {
             card("Let Vein use the microphone") {
                 Text(screen.mic_refused
                     ? "Vein is off in System Settings. Turn it on under Privacy & Security, Microphone."
-                    : "Vein listens only while you hold the right ⌘ key. Your voice stays on this Mac.")
+                    : "Vein listens only while you dictate. Your voice stays on this Mac.")
                 action(screen.mic_refused ? "Open System Settings" : "Continue", "mic")
             }
         } else {
@@ -180,11 +180,11 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, screen.page == "settings" ? 20 : 16)
     }
 
     private func action(_ title: String, _ name: String) -> some View {
-        Button(title) { tell(name) }
+        Button { tell(name) } label: { Text(title).foregroundStyle(Color.white) }
             .buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(Color(rgb: screen.rgb)).padding(.top, 5)
     }
 }
@@ -194,20 +194,23 @@ struct HistoryView: View {
     @State private var query = ""
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
                 total(screen.today, "words today")
                 total(screen.week, "words in 7 days")
                 total(screen.all, "words in all")
             }
-            .listRowSeparator(.hidden)
-            if screen.said.isEmpty {
-                Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.").foregroundStyle(soft)
+            .padding(.horizontal, 16).padding(.top, 10)
+            List {
+                if screen.said.isEmpty {
+                    Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.")
+                        .foregroundStyle(soft).listRowSeparator(.hidden)
+                }
+                ForEach(screen.said) { SaidView(said: $0) }
             }
-            ForEach(screen.said) { SaidView(said: $0) }
+            .scrollContentBackground(.hidden)
         }
-        .scrollContentBackground(.hidden)
-        .searchable(text: $query, prompt: "Search your dictations")
+        .searchable(text: $query, prompt: "Search")
         .onChange(of: query) { tell("search", query) }
         .onDisappear { tell("search") }
     }

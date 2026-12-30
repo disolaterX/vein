@@ -21,6 +21,7 @@ pub extern service Mac {
     fn text(slot: u32, mut out: [u8]) -> u64 = "vein_text"
     fn copy(text: [u8]) = "vein_copy"
     fn paste(text: [u8]) -> bool = "vein_paste"
+    fn paste_done() = "vein_paste_done"
     fn sound(which: u32) = "vein_sound"
     fn open_path(path: [u8]) = "vein_open_path"
     fn window(json: [u8], front: bool) = "vein_window"
