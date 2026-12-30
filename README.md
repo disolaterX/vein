@@ -10,6 +10,8 @@ Private dictation for the Mac. Speech is turned into text on your Mac and never 
 **[See it in action](https://disolaterx.github.io/vein/)** · [Download](https://github.com/disolaterX/vein/releases/latest/download/Vein.zip)
 </div>
 
+<p align="center"><a href="https://disolaterx.github.io/vein/#film"><img src="docs/site/film.webp" width="848" alt="A black keyboard whose keys rise on red light, with the words: Then talk."><br>Watch the film (30 seconds)</a></p>
+
 <p align="center"><img src="docs/settings.png" width="420" alt="Settings in dark mode"> <img src="docs/history.png" width="420" alt="History in dark mode"></p>
 
 ## Download

@@ -179,6 +179,9 @@ body:has(.pill.on) .note { opacity: 0; }
 .pill.on { transform: translate(-50%, 0); }
 .pill i { width: 4px; height: 30px; border-radius: 4px; background: #fff; transform: scaleY(.13); }
 
+.film { scroll-margin-top: calc(1.5rem - clamp(5rem, 11vw, 10rem)); }
+.film video { display: block; width: 100%; max-width: max(28rem, (100svh - 12rem) * 16 / 9); height: auto; margin-top: clamp(1.6rem, 3.4vw, 3rem); border-radius: 16px; background: #0b0606; box-shadow: 0 34px 60px -20px oklch(from var(--c) .15 calc(c * .5) h / .7); }
+
 .stays, .look { display: grid; grid-template-columns: 5fr 6fr; gap: clamp(2rem, 6vw, 7rem); align-items: center; }
 .stays img, .look img { width: 100%; max-width: 640px; justify-self: center; filter: drop-shadow(0 34px 50px oklch(from var(--c) .15 calc(c * .5) h / .6)); }
 .look { grid-template-columns: 6fr 5fr; }
