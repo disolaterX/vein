@@ -180,7 +180,7 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 18))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, screen.page == "settings" ? 20 : 16)
     }
 
     private func action(_ title: String, _ name: String) -> some View {
@@ -200,7 +200,7 @@ struct HistoryView: View {
                 total(screen.week, "words in 7 days")
                 total(screen.all, "words in all")
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.horizontal, 16).padding(.top, 10)
             List {
                 if screen.said.isEmpty {
                     Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.")
