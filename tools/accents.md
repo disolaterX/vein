@@ -28,4 +28,4 @@ Published word error rates on FLEURS, not measured here.
 
 ## Speed
 
-`ms` in `models()` is the median time for 40 everyday dictations (about 20 words each) on an Apple silicon Mac. TinyASR was timed later on a busier Mac, so its times are scaled by how much slower Ultra was then (67 instead of 46 ms).
+`ms` in `models()` is the median time for 40 everyday dictations (about 20 words each) on a Mac with an Apple M5. TinyASR was timed later on a busier Mac, so its times are scaled by how much slower Ultra was then (67 instead of 46 ms).

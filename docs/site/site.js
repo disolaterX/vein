@@ -2,7 +2,8 @@ const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
 const root = document.documentElement
 const still = matchMedia('(prefers-reduced-motion: reduce)')
-const small = matchMedia('(max-width: 640px)')
+const small = matchMedia('(max-width: 960px)')
+const gutters = matchMedia('(max-width: 1439px)')
 
 function make(tag, props = {}, ...kids) {
   const e = Object.assign(document.createElement(tag), props)
@@ -144,6 +145,7 @@ function release() {
 talk.onpointerdown = e => { talk.setPointerCapture(e.pointerId); press() }
 talk.onpointerup = release
 talk.onpointercancel = () => recording && stop()
+talk.onclick = e => { if (!e.detail) { press(); latched = recording } }
 talk.oncontextmenu = e => e.preventDefault()
 const typing = e => e.target === talk && (e.key === ' ' || e.key === 'Enter')
 addEventListener('keydown', e => {
@@ -153,7 +155,10 @@ addEventListener('keydown', e => {
   if (typing(e) || (e.code === 'MetaRight' && onStage)) press()
   else if (recording && byHand && !latched) stop()
 })
-addEventListener('keyup', e => { if (typing(e) || e.code === 'MetaRight') release() })
+addEventListener('keyup', e => {
+  if (typing(e)) e.preventDefault()
+  if (typing(e) || e.code === 'MetaRight') release()
+})
 addEventListener('blur', () => recording && stop())
 new IntersectionObserver(([e]) => {
   onStage = e.isIntersecting
@@ -197,8 +202,9 @@ function random(seed) {
 }
 
 const rows = models.map(([name, mb], m) => {
-  const canvas = make('canvas'), score = make('output')
+  const canvas = make('canvas'), score = make('span', { className: 'score' })
   const li = make('li', {}, make('div', {}, make('strong', { textContent: name }), make('small', { textContent: `${mb} MB` })), canvas, score)
+  li.id = `model-${m}`
   const next = random(m * 977 + 31)
   const height = Array.from({ length: 100 }, (_, i) => 0.24 + 0.76 * Math.abs(Math.sin(i * 0.31 + m) * Math.sin(i * 0.093 + m * 2)) * (0.6 + 0.4 * next()))
   const order = height.map((_, i) => [next(), i]).sort((a, b) => a[0] - b[0]).map(p => p[1])
@@ -229,7 +235,7 @@ const rows = models.map(([name, mb], m) => {
     show(value, at) {
       const right = Math.round(value / 10), wrong = new Set(order.slice(0, 100 - right))
       goal = height.map((x, i) => wrong.has(i) ? 0 : x)
-      score.textContent = right
+      score.replaceChildren(right, make('span', { className: 'unseen', textContent: ' of 100 words right' }))
       li.style.setProperty('--at', at)
       wake()
     },
@@ -239,6 +245,7 @@ $('.models').append(...rows.map(r => r.li))
 choices($('.accents .chips'), Object.keys(accents).map(a => [a, a]), region || 'Any', a => {
   const ranked = accents[a].map((v, i) => [v, i]).sort((x, y) => y[0] - x[0])
   ranked.forEach(([v, i], at) => rows[i].show(v, at))
+  $('.models').setAttribute('aria-owns', ranked.map(([, i]) => `model-${i}`).join(' '))
 })
 
 /* Shortcuts */
@@ -299,6 +306,7 @@ for (const b of board) {
 const lit = (e, on) => { const b = board.find(b => b.dataset.code === e.code); b?.classList.toggle('down', on || picked.has(b.dataset.key)) }
 addEventListener('keydown', e => lit(e, true))
 addEventListener('keyup', e => lit(e, false))
+addEventListener('blur', describe)
 choices($('.ways .chips'), Object.entries(triggers).map(([id, t]) => [id, t[0]]), trigger, id => {
   trigger = id
   describe()
@@ -327,10 +335,16 @@ function layLine() {
     const r = e.getBoundingClientRect()
     return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height }
   }
-  const k = box(talk), points = [[k.x + k.w / 2, k.y + k.h - 12], [k.x + k.w / 2, k.y + k.h + 46]]
+  const k = box(talk), points = [[k.x + k.w / 2, k.y + k.h - 12], [k.x + k.w / 2, k.y + k.h + (small.matches ? 14 : 46)]]
+  if (small.matches) points.push([document.body.clientWidth * 0.975, k.y + k.h + 92])
   for (const s of $$('[data-line]')) {
     const b = box(s), wide = document.body.clientWidth
-    for (const p of ((small.matches && s.dataset.lineSmall) || s.dataset.line).split(' ')) {
+    if (gutters.matches) {
+      const x = wide * (s.dataset.side === 'left' ? 0.016 : 0.984), gap = parseFloat(getComputedStyle(s).paddingTop) * 0.8
+      points.push([x, b.y + gap], [x, b.y + b.h - gap])
+      continue
+    }
+    for (const p of s.dataset.line.split(' ')) {
       const [x, y] = p.split(',')
       points.push([wide * x / 100, b.y + b.h * y / 100])
     }

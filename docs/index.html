@@ -20,6 +20,7 @@
 <link rel="apple-touch-icon" href="site/touch.png">
 <link rel="preload" href="site/vein-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/style.css">
+<noscript><style>.accents, .keys, .swatches { display: none; }</style></noscript>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Vein","description":"Private voice dictation for Mac. Speech is turned into text on the Mac and never uploaded.","operatingSystem":"macOS 26","applicationCategory":"UtilitiesApplication","url":"https://disolaterx.github.io/vein/","downloadUrl":"https://github.com/disolaterX/vein/releases/latest","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
@@ -53,7 +54,7 @@
     </div>
   </header>
 
-  <section class="stays" data-line="97.5,24 97.5,58 70,90" data-line-small="97,6 98,34 50,80">
+  <section class="stays" data-line="97.5,24 97.5,58 70,90" data-side="right">
     <div>
       <h2>Your voice stays on your Mac.</h2>
       <p>Vein writes on your own machine. There's no account and no server, and nothing you say is uploaded. Download a speech model once, then turn Wi-Fi off and keep talking.</p>
@@ -61,7 +62,7 @@
     <img src="site/history.webp" width="1280" height="1440" loading="lazy" alt="Vein's History window in dark mode, with words dictated today, this week and in all, and a searchable list of past dictations">
   </section>
 
-  <section class="accents" id="accents" data-line="1.8,12 1.8,84" data-line-small="2,3 1.5,50 1.5,97">
+  <section class="accents" id="accents" data-line="1.8,12 1.8,84" data-side="left">
     <h2>Rated for your accent.</h2>
     <p>Choose how you speak English. These are real results for each model, from recorded conversations in that accent.</p>
     <div class="chips" role="radiogroup" aria-label="Your accent"></div>
@@ -69,9 +70,9 @@
     <p class="small">Each bar is one word out of 100. A dot is a word the model got wrong. Casual talk is harder than dictation, so expect better in daily use. <a href="https://github.com/disolaterX/vein/blob/main/tools/accents.md">How this was measured</a></p>
   </section>
 
-  <section class="keys" id="keys" data-line="97.6,30 97.6,84" data-line-small="50,1 98.5,14 98.5,92">
-    <h2>Any key you like.</h2>
-    <p>One key, several together, or a combination with Space. Press some.</p>
+  <section class="keys" id="keys" data-line="97.6,30 97.6,84" data-side="right">
+    <h2>Choose your own keys.</h2>
+    <p>One key such as fn, several together, or a combination such as ⌥Space. Press some.</p>
     <div class="board" role="group" aria-label="Shortcut keys">
       <button class="key" type="button" data-key="fn" data-code="Fn"><b aria-hidden="true"></b><span>fn</span></button>
       <button class="key" type="button" data-key="left ⌃" data-code="ControlLeft"><b aria-hidden="true">⌃</b><span>control</span></button>
@@ -88,7 +89,7 @@
     </div>
   </section>
 
-  <section class="look" data-line="72,9 30,50 6,90" data-line-small="98.5,45 40,64">
+  <section class="look" data-line="72,9 30,50 6,90" data-side="right">
     <img src="site/blood.webp" width="1280" height="1440" loading="lazy" alt="Vein's Settings window in dark mode, showing the shortcut, look and speech model choices">
     <div>
       <h2>Six colours. Try one.</h2>
@@ -97,7 +98,7 @@
     </div>
   </section>
 
-  <section class="more" data-line="1.8,12 1.8,88" data-line-small="1.5,20 1.5,90">
+  <section class="more" data-line="1.8,12 1.8,88" data-side="left">
     <h2>Made for all-day use.</h2>
     <div class="grid">
       <article class="past">
@@ -130,11 +131,11 @@
     </div>
   </section>
 
-  <section class="questions" id="questions" data-line="1.8,20 1.8,72" data-line-small="1.5,20 2,90">
+  <section class="questions" id="questions" data-line="1.8,20 1.8,72" data-side="left">
     <h2>Questions</h2>
     <div>
       <details open><summary>Which Macs does it run on?</summary><p>Any Mac with Apple silicon (M1 or later) and macOS 26 or later.</p></details>
-      <details><summary>How do I install it?</summary><p>Download it, open the zip and drag Vein to Applications. It is signed, and checked by Apple. On first start, allow the microphone and download a speech model.</p></details>
+      <details><summary>How do I install it?</summary><p>Download it, open the zip and drag Vein to Applications. It is signed, and checked by Apple. On first start, allow the microphone and download a speech model. Vein also shows you how to let it paste for you, which is optional.</p></details>
       <details><summary>How fast is it?</summary><p>About 20 words become text in a tenth of a second on an M5 Mac with Parakeet Ultra, the default model.</p></details>
       <details><summary>Does it work in every app?</summary><p>Yes. Vein copies your words, so you can paste them anywhere. If you allow it, Vein also pastes them for you.</p></details>
       <details><summary>Which languages can I use?</summary><p>English works best. Three of the models also know other European languages, and Hindi has its own small model, which is less accurate.</p></details>
