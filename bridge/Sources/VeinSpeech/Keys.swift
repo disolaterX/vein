@@ -7,6 +7,8 @@ struct KeysButton: View {
     let name: String
     @State private var monitor: Any?
     @State private var held = 0
+    @State private var spoiled = false
+    @State private var picked = ""
     @State private var hint = ""
 
     var body: some View {
@@ -27,9 +29,15 @@ struct KeysButton: View {
     private func listen() {
         tell("keys_off")
         held = 0
+        picked = ""
+        spoiled = !NSEvent.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift, .function])
         hint = "Esc cancels"
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { event in
-            if event.type == .keyDown { press(event) } else { change(event) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .keyUp]) { event in
+            switch event.type {
+            case .keyDown: press(event)
+            case .keyUp: finish()
+            default: change(event)
+            }
             return nil
         }
     }
@@ -49,13 +57,24 @@ struct KeysButton: View {
     private func change(_ event: NSEvent) {
         let now = Int(event.modifierFlags.rawValue) & Modifier.all.reduce(0) { $0 | $1.bit }
         held |= now
-        guard now == 0, held != 0 else { return }
+        guard now == 0 else { return }
+        if !picked.isEmpty { finish(); return }
+        if spoiled { spoiled = false; held = 0; return }
+        guard held != 0 else { return }
         let names = Modifier.all.filter { held & $0.bit != 0 }.map(\.name)
+        picked = "m:\(held) \(names.joined(separator: " + "))"
+        finish()
+    }
+
+    /// Waits for the keys to come up, so that a key still held doesn't start a dictation.
+    private func finish() {
+        guard !picked.isEmpty else { return }
         stop()
-        tell("keys", "m:\(held) \(names.joined(separator: " + "))")
+        tell("keys", picked)
     }
 
     private func press(_ event: NSEvent) {
+        guard picked.isEmpty else { return }
         let flags = event.modifierFlags, code = Int(event.keyCode)
         let used: [(NSEvent.ModifierFlags, Int, String)] = [
             (.control, controlKey, "⌃"), (.option, optionKey, "⌥"), (.shift, shiftKey, "⇧"), (.command, cmdKey, "⌘"),
@@ -63,10 +82,15 @@ struct KeysButton: View {
         if code == kVK_Escape && used.isEmpty { cancel(); return }
         guard isFunctionKey(code) || !flags.isDisjoint(with: [.control, .option, .command]) else {
             hint = "Add ⌘, ⌥ or ⌃"
+            spoiled = held != 0
             return
         }
-        stop()
-        tell("keys", "k:\(code):\(used.reduce(0) { $0 | $1.1 }) \(used.map(\.2).joined())\(keyName(event))")
+        if code == kVK_ANSI_V && used.map(\.1) == [cmdKey] {
+            hint = "⌘V is for pasting"
+            spoiled = true
+            return
+        }
+        picked = "k:\(code):\(used.reduce(0) { $0 | $1.1 }) \(used.map(\.2).joined())\(keyName(event))"
     }
 }
 
@@ -91,9 +115,12 @@ private func keyName(_ event: NSEvent) -> String {
     let code = Int(event.keyCode)
     if let n = functionKeys.firstIndex(of: code) { return "F\(n + 1)" }
     let named = [
-        kVK_Space: "Space", kVK_Return: "Return", kVK_Tab: "Tab", kVK_Delete: "Delete", kVK_ForwardDelete: "Forward Delete", kVK_Escape: "Esc",
+        kVK_Space: "Space", kVK_Return: "Return", kVK_ANSI_KeypadEnter: "Enter", kVK_Tab: "Tab", kVK_Delete: "Delete", kVK_ForwardDelete: "Forward Delete", kVK_Escape: "Esc",
         kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
         kVK_Home: "Home", kVK_End: "End", kVK_PageUp: "Page Up", kVK_PageDown: "Page Down",
     ]
-    return named[code] ?? event.characters(byApplyingModifiers: [])?.uppercased() ?? "key \(code)"
+    if let name = named[code] { return name }
+    let typed = event.characters(byApplyingModifiers: [])?.uppercased() ?? ""
+    let shown = typed.unicodeScalars.contains { $0.properties.generalCategory != .control && $0.properties.generalCategory != .privateUse }
+    return shown ? typed : "key \(code)"
 }

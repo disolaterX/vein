@@ -28,7 +28,7 @@ macOS prepares each new model once per app, which can take a minute. `prepare` i
 
 ## Keys and paste
 
-The shortcut needs no permission: `watch_keys` in `host.m` hears modifier keys only, and Esc is a hotkey that exists while recording. Don't add an event tap or the Accessibility API; the App Store sandbox refuses both.
+The shortcut needs no permission: `watch_keys` in `host.m` hears modifier keys only, a combination such as ⌥Space is a hotkey, and so is Esc while recording. The picker in `Keys.swift` reads keys in its own window. Don't add an event tap or the Accessibility API; the App Store sandbox refuses both.
 
 Pasting needs event posting access. Without it Vein copies the text. On macOS 27.3 that is System & App Protection Override with "Override System Protections".
 

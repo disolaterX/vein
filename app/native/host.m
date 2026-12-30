@@ -94,6 +94,7 @@ enum { MODIFIER_COUNT = sizeof MODIFIERS / sizeof *MODIFIERS };
 static uint32_t g_wanted;
 static bool g_down;
 static EventHotKeyRef g_hotkey;
+static UInt32 g_hotkey_mods;
 
 static bool wanted_held(void) {
     for (int i = 0; i < MODIFIER_COUNT; i++)
@@ -157,10 +158,12 @@ bool vein_shortcut(const uint8_t *text, size_t n) {
     NSArray<NSString *> *parts = [string_from(text, n) componentsSeparatedByString:@":"];
     if (g_hotkey) UnregisterEventHotKey(g_hotkey);
     g_hotkey = NULL;
+    g_hotkey_mods = 0;
     g_down = false;
     uint32_t wanted = [parts[0] isEqual:@"m"] && parts.count == 2 ? (uint32_t)parts[1].intValue : 0;
     dispatch_sync(g_key_queue, ^{ stop_watching(); g_wanted = wanted; });
     if (![parts[0] isEqual:@"k"] || parts.count != 3) return wanted || !n;
+    if (parts[1].intValue != kVK_Escape) g_hotkey_mods = (UInt32)parts[2].intValue;
     return RegisterEventHotKey((UInt32)parts[1].intValue, (UInt32)parts[2].intValue, (EventHotKeyID){'vein', HOTKEY_SHORTCUT},
         GetEventDispatcherTarget(), 0, &g_hotkey) == noErr;
 }
@@ -272,10 +275,15 @@ void vein_record(void) {
 uint64_t vein_first_sample_ms(void) { return atomic_load(&g_first_sample_ms); }
 bool vein_mic_shut(void) { return lid_closed() && !best_mic(); }
 float vein_level(void) { return atomic_load(&g_level); }
+/// Esc alone, and Esc with the shortcut's own ⌘ ⌥ ⌃ ⇧, which are down while it is held.
 void vein_swallow_escape(bool on) {
-    static EventHotKeyRef key;
-    if (on && !key) RegisterEventHotKey(kVK_Escape, 0, (EventHotKeyID){'vein', HOTKEY_ESCAPE}, GetEventDispatcherTarget(), 0, &key);
-    if (!on && key) { UnregisterEventHotKey(key); key = NULL; }
+    static EventHotKeyRef keys[2];
+    for (int i = 0; i < 2; i++) {
+        UInt32 mods = i ? g_hotkey_mods : 0;
+        if (on && !keys[i] && (mods || !i))
+            RegisterEventHotKey(kVK_Escape, mods, (EventHotKeyID){'vein', HOTKEY_ESCAPE}, GetEventDispatcherTarget(), 0, &keys[i]);
+        if (!on && keys[i]) { UnregisterEventHotKey(keys[i]); keys[i] = NULL; }
+    }
 }
 
 static NSData *take_audio(void) {
