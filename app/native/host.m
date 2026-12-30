@@ -87,9 +87,9 @@ static void watch_others(void) {
     dispatch_source_set_timer(g_watch, DISPATCH_TIME_NOW, 15 * NSEC_PER_MSEC, NSEC_PER_MSEC);
     dispatch_source_set_event_handler(g_watch, ^{
         if (!g_watch) return;
-        bool was = g_held;
-        g_held = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
-        if (was && !g_held) { stop_watching(); return; }
+        bool now = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
+        if (g_held && !now) { stop_watching(); return; }
+        if (now) g_held = true;
         if (!(keys_held() & ~g_before)) return;
         post(EV_OTHER_KEY);
         stop_watching();
