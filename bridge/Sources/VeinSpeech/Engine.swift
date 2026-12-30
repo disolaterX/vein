@@ -10,6 +10,7 @@ final class Engine: @unchecked Sendable {
     }
 
     var wanted = "ultra"
+    var spoken = "en"
     private var model: Model?
     private var loaded = ""
     private var next: (id: String, model: Model)?
@@ -75,7 +76,7 @@ final class Engine: @unchecked Sendable {
             case .parakeet(let manager):
                 await manager.setCustomVocabulary(words.map { CustomVocabularyTerm(text: $0) })
                 var state = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
-                text = try await manager.transcribe(samples, decoderState: &state, language: .english).text
+                text = try await manager.transcribe(samples, decoderState: &state, language: self.spoken == "en" ? .english : nil).text
             }
         }
         return ok ? text : nil

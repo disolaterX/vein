@@ -14,6 +14,7 @@ strip -x "$APP/Contents/Frameworks/libVeinSpeech.dylib" 2>/dev/null
 (cd app && "$BLOOD" build vein.main -o "$APP/Contents/MacOS/Vein")
 cp -f vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
 cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
+cp -f bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/*.md "$APP/Contents/Resources/"
 [ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<P

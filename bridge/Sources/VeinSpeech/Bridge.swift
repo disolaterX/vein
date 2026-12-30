@@ -9,6 +9,9 @@ private func offer(_ id: Id) -> Offer? { Offer.all[String(cString: id)] }
 @_cdecl("vein_speech_select")
 public func select(_ id: Id) { engine.wanted = String(cString: id) }
 
+@_cdecl("vein_speech_language")
+public func language(_ code: Id) { engine.spoken = String(cString: code) }
+
 @_cdecl("vein_speech_load")
 public func load() -> Int32 { engine.load() ? 1 : 0 }
 

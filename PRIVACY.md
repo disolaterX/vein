@@ -2,7 +2,7 @@
 
 Last updated: 30 December 2026
 
-Vein does not collect, store or share any personal information. There are no accounts, no ads and no tracking.
+Vein does not collect or share any personal information. There are no accounts, no ads and no tracking. What it keeps, it keeps on your Mac.
 
 ## What stays on your Mac
 
@@ -18,7 +18,7 @@ Only when you download a speech model or check for model updates. Those requests
 ## Permissions
 
 - Microphone: used only while you dictate.
-- Pasting (optional): lets Vein press ⌘V for you. Without it Vein copies the text and you paste it.
+- Pasting (optional): lets Vein press ⌘V for you. Vein puts your text on the clipboard, pastes it, and puts back what was there before. Without this permission Vein only copies the text and you paste it.
 
 Vein notices the right ⌘ key, and while you hold it whether another key is pressed too, so that shortcuts such as ⌘C don't start a dictation. It does not record what you type.
 
@@ -27,7 +27,7 @@ Vein notices the right ⌘ key, and while you hold it whether another key is pre
 Delete Vein's folder. In Finder choose Go › Go to Folder and enter:
 
 - App Store version: `~/Library/Containers/com.disolaterx.vein`
-- Version built from this repository: `~/Library/Application Support/Vein`
+- Version built from this repository: `~/Library/Application Support/Vein`, and `~/Library/Application Support/FluidAudio` for downloaded models
 
 ## Contact
 

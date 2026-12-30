@@ -46,6 +46,15 @@ pub fn append_history(e: Entry) needs { std.sys.Env, std.sys.Fs } fails { std.sy
     std.sys.Fs.write_all(fd, std.bytes.of_str(line))?
 }
 
+pub fn create_dictionary() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(dictionary_path(), .Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let now = std.sys.Fs.read_text(dictionary_path()) catch { std.sys.IoError { .. } => "?", std.Malformed { .. } => "?" }
+    if now.is_empty() {
+        std.sys.Fs.write_all(fd, std.bytes.of_str("# One per line. A word on its own helps Vein hear it. Use: heard => written\n"))?
+    }
+}
+
 pub fn load_dictionary() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
     let text = std.sys.Fs.read_text(dictionary_path()) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     Dictionary.parse(text)

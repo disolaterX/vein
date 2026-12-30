@@ -32,6 +32,7 @@ codesign --force --options runtime --timestamp --sign "Apple Distribution" --ent
 codesign --verify --strict --deep "$APP"
 
 security unlock-keychain -p "$(security find-generic-password -s "$VEIN_INSTALLER_KEYCHAIN-keychain" -w)" "$HOME/Library/Keychains/$VEIN_INSTALLER_KEYCHAIN.keychain-db"
+rm -f "$OUT/Vein-$VERSION-$BUILD.pkg"
 productbuild --component "$APP" /Applications --keychain "$HOME/Library/Keychains/$VEIN_INSTALLER_KEYCHAIN.keychain-db" \
-    --sign "3rd Party Mac Developer Installer" "$OUT/Vein-$VERSION-$BUILD.pkg" | tail -1
-pkgutil --check-signature "$OUT/Vein-$VERSION-$BUILD.pkg" | grep Status
+    --sign "3rd Party Mac Developer Installer" "$OUT/Vein-$VERSION-$BUILD.pkg"
+pkgutil --check-signature "$OUT/Vein-$VERSION-$BUILD.pkg" | grep "signed by"

@@ -11,7 +11,7 @@
 enum {
     EV_KEY_DOWN = 1, EV_KEY_UP, EV_OTHER_KEY, EV_ESCAPE, EV_TEXT, EV_FAILED, EV_MIC_LOST,
     EV_MENU_HISTORY, EV_MENU_DICTIONARY, EV_MENU_RETRY, EV_MENU_QUIT, EV_MENU_ACCESS,
-    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION,
+    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED,
 };
 
 enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
@@ -75,7 +75,7 @@ static void on_modifier(NSEvent *event) {
         return;
     }
     bool down = (event.modifierFlags & NX_DEVICERCMDKEYMASK) != 0;
-    if (down == right_down) return;
+    if (!down && !right_down) return;
     right_down = down;
     [watch invalidate];
     watch = nil;
@@ -262,6 +262,14 @@ void vein_warm(void) {
     });
 }
 
+void vein_model_language(const uint8_t *code, size_t n) {
+    NSString *name = string_from(code, n);
+    dispatch_async(g_speech_queue, ^{
+        void (*speak)(const char *) = speech_symbol("vein_speech_language");
+        if (speak) speak(name.UTF8String);
+    });
+}
+
 void vein_model_start(const uint8_t *id, size_t n) {
     NSString *name = string_from(id, n);
     dispatch_async(g_speech_queue, ^{
@@ -275,6 +283,8 @@ void vein_model_start(const uint8_t *id, size_t n) {
     });
 }
 
+static NSData *g_folder_pass;
+
 void vein_model_use(const uint8_t *id, size_t n) {
     NSString *name = string_from(id, n);
     dispatch_async(g_model_queue, ^{
@@ -287,6 +297,7 @@ void vein_model_use(const uint8_t *id, size_t n) {
         }
         dispatch_async(g_speech_queue, ^{
             adopt();
+            if (g_folder_pass && [name hasPrefix:@"/"]) [NSUserDefaults.standardUserDefaults setObject:g_folder_pass forKey:@"folder"];
             post(EV_MODEL_READY);
             unload_when_idle();
         });
@@ -353,7 +364,7 @@ void vein_choose_folder(void) {
             if (response != NSModalResponseOK) return;
             NSData *pass = [panel.URL bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope | NSURLBookmarkCreationSecurityScopeAllowOnlyReadAccess
                 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-            [NSUserDefaults.standardUserDefaults setObject:pass forKey:@"folder"];
+            g_folder_pass = pass;
             set_text(TEXT_FOLDER, panel.URL.path);
             post(EV_FOLDER);
         }];
@@ -448,13 +459,29 @@ void vein_copy(const uint8_t *text, size_t n) {
     [board setString:string_from(text, n) forType:NSPasteboardTypeString];
 }
 
+@interface VeinText : NSObject <NSPasteboardItemDataProvider>
+@property NSString *text;
+@property BOOL taken;
+@end
+
+@implementation VeinText
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    self.taken = YES;
+    [item setString:self.text forType:type];
+}
+@end
+
 bool vein_paste(const uint8_t *text, size_t n) {
     if (!access_granted()) { vein_copy(text, n); return false; }
     NSPasteboard *board = NSPasteboard.generalPasteboard;
     NSArray *saved = copy_items(board);
+    VeinText *mine = [VeinText new];
+    mine.text = string_from(text, n);
+    NSPasteboardItem *item = [NSPasteboardItem new];
+    [item setDataProvider:mine forTypes:@[NSPasteboardTypeString]];
+    [item setString:@"" forType:@"org.nspasteboard.TransientType"];
     [board clearContents];
-    [board setString:string_from(text, n) forType:NSPasteboardTypeString];
-    [board setString:@"" forType:@"org.nspasteboard.TransientType"];
+    [board writeObjects:@[item]];
     NSInteger stamp = board.changeCount;
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     for (int down = 1; down >= 0; down--) {
@@ -467,7 +494,12 @@ bool vein_paste(const uint8_t *text, size_t n) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         if (board.changeCount != stamp) return;
         [board clearContents];
-        if (saved.count) [board writeObjects:saved];
+        if (mine.taken) {
+            if (saved.count) [board writeObjects:saved];
+        } else {
+            [board setString:mine.text forType:NSPasteboardTypeString];
+            post(EV_NOT_PASTED);
+        }
     });
     return true;
 }
@@ -571,8 +603,11 @@ void vein_request_access(void) {
 
 uint32_t vein_mic_access(void) {
     AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
-    if (status == AVAuthorizationStatusNotDetermined) [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {}];
     return status == AVAuthorizationStatusAuthorized ? 1 : status == AVAuthorizationStatusNotDetermined ? 2 : 0;
+}
+
+void vein_ask_mic(void) {
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {}];
 }
 
 void vein_open_mic_settings(void) {
