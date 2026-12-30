@@ -1,0 +1,77 @@
+namespace vein
+
+/// Mac calls in `native/host.m`.
+pub extern service Mac {
+    fn start() -> i32 = "vein_start"
+    fn next_event(mut ms: u64) -> u32 = "vein_next_event"
+    fn access() -> bool = "vein_access"
+    fn request_access() = "vein_request_access"
+    fn mic_access() -> u32 = "vein_mic_access"
+    fn open_mic_settings() = "vein_open_mic_settings"
+    fn record() = "vein_record"
+    fn first_sample_ms() -> u64 = "vein_first_sample_ms"
+    fn level() -> f32 = "vein_level"
+    fn swallow_escape(on: bool) = "vein_swallow_escape"
+    fn discard() = "vein_discard"
+    fn warm() = "vein_warm"
+    fn transcribe(words: [u8]) = "vein_transcribe"
+    fn retry(words: [u8]) -> bool = "vein_retry"
+    fn text(slot: u32, mut out: [u8]) -> u64 = "vein_text"
+    fn copy(text: [u8]) = "vein_copy"
+    fn paste(text: [u8]) -> bool = "vein_paste"
+    fn sound(which: u32) = "vein_sound"
+    fn open_path(path: [u8]) = "vein_open_path"
+    fn window(json: [u8], front: bool) = "vein_window"
+    fn dark() -> bool = "vein_dark"
+    fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "vein_screen"
+    fn model_start(id: [u8]) = "vein_model_start"
+    fn model_use(id: [u8]) = "vein_model_use"
+    fn model_installed(id: [u8]) -> bool = "vein_model_installed"
+    fn model_outdated(id: [u8]) -> bool = "vein_model_outdated"
+    fn model_delete(id: [u8]) -> bool = "vein_model_delete"
+    fn model_check() = "vein_model_check"
+    fn model_bytes(id: [u8]) -> u64 = "vein_model_bytes"
+    fn model_download(id: [u8]) = "vein_model_download"
+    fn model_stop_download() = "vein_model_stop_download"
+    fn choose_folder() = "vein_choose_folder"
+}
+
+pub const EV_KEY_DOWN: u32 = 1
+pub const EV_KEY_UP: u32 = 2
+pub const EV_OTHER_KEY: u32 = 3
+pub const EV_ESCAPE: u32 = 4
+pub const EV_TEXT: u32 = 5
+pub const EV_FAILED: u32 = 6
+pub const EV_MIC_LOST: u32 = 7
+pub const EV_MENU_HISTORY: u32 = 8
+pub const EV_MENU_DICTIONARY: u32 = 9
+pub const EV_MENU_RETRY: u32 = 10
+pub const EV_MENU_QUIT: u32 = 11
+pub const EV_MENU_ACCESS: u32 = 12
+pub const EV_MENU_SETTINGS: u32 = 13
+pub const EV_MODEL_READY: u32 = 14
+pub const EV_MODEL_FAILED: u32 = 15
+pub const EV_DOWNLOADED: u32 = 16
+pub const EV_DOWNLOAD_FAILED: u32 = 17
+pub const EV_DOWNLOAD_STOPPED: u32 = 18
+pub const EV_FOLDER: u32 = 19
+pub const EV_LOOK: u32 = 20
+pub const EV_CHECKED: u32 = 21
+pub const EV_CHECK_FAILED: u32 = 22
+pub const EV_ACTION: u32 = 23
+
+pub const TEXT_HEARD: u32 = 0
+pub const TEXT_FOLDER: u32 = 1
+pub const TEXT_MODEL_ERROR: u32 = 2
+pub const TEXT_ACTION: u32 = 3
+
+pub const START_SOUND: u32 = 0
+pub const STOP_SOUND: u32 = 1
+pub const FAIL_SOUND: u32 = 2
+
+pub fn read_text(slot: u32) -> str needs { Mac } {
+    let buf: Vec<u8> = Vec.filled(262144, 0)
+    let n = Mac.text(slot, mut buf)
+    if n > buf.len() { return "" }
+    std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "" }
+}

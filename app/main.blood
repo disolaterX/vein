@@ -1,0 +1,417 @@
+/// Vein: press right Command, speak, and the words are pasted where you are typing.
+namespace vein
+
+@derive(Copy, Eq, Show)
+pub enum Win { Pill }
+
+@derive(Copy, Eq, Show)
+pub enum Page { History, Settings }
+
+@derive(Copy, Eq, Show)
+pub enum Phase { Idle, Recording, Working, Note }
+
+pub enum Msg {
+    Wake
+    Tick
+    HideNote(u64)
+    Recheck
+    Progress
+    Quit
+}
+
+pub struct State {
+    pub fd: i32
+    pub phase: Phase = .Idle
+    pub held: bool = false
+    pub latched: bool = false
+    pub retrying: bool = false
+    pub down_ms: u64 = 0
+    pub note: str = ""
+    pub note_no: u64 = 0
+    pub bars: [f32; 13] = [0.0; 13]
+    pub bar_at: u64 = 0
+    pub ticks: u64 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dict: Dictionary = Dictionary {}
+    pub history: Vec<Entry> = []
+    pub shown: Vec<u64> = []
+    pub when: Vec<str> = []
+    pub totals: Totals = Totals {}
+    pub query: str = ""
+    pub open: bool = false
+    pub front: bool = false
+    pub can_paste: bool = false
+    pub mic: u32 = 0
+    pub page: Page = .History
+    pub settings: Settings = Settings {}
+    pub system_dark: bool = true
+    pub installed: Vec<bool> = []
+    pub outdated: Vec<bool> = []
+    pub checking: bool = false
+    pub checked: bool = false
+    pub downloading: Option<u64> = .None
+    pub got: u64 = 0
+    pub loads: u64 = 0
+    pub before: Option<Settings> = .None
+    pub no_model: bool = false
+    pub model_error: str = ""
+}
+
+priv const TAP_MS: u64 = 400
+priv const SHORTEST_MS: u64 = 300
+priv const TICK_MS: i64 = 33
+priv const MIC_WAIT_TICKS: u64 = 90
+priv const SHOWN: u64 = 200
+
+@derive(Copy, Eq, Show)
+pub enum Act { Nothing, Start, Latch, Finish, Cancel }
+
+/// What a key means now. Hold to talk, or tap to start and tap again to stop.
+pub fn decide(phase: Phase, held: bool, latched: bool, kind: u32, held_ms: u64) -> Act {
+    if phase == .Working { return .Nothing }
+    if phase != .Recording { return if kind == EV_KEY_DOWN { .Start } else { .Nothing } }
+    if kind == EV_ESCAPE { return .Cancel }
+    if kind == EV_KEY_DOWN && latched { return .Finish }
+    if kind == EV_OTHER_KEY && held && !latched { return .Cancel }
+    if kind == EV_KEY_UP && held && !latched { return if held_ms < TAP_MS { .Latch } else { .Finish } }
+    .Nothing
+}
+
+priv fn show_note(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
+    s.phase = .Note
+    s.note = text.clone()
+    s.note_no += 1
+    cmds.after(std.time.millis(1800), .HideNote(s.note_no))
+}
+
+priv fn go_idle(mut s: State) needs { Mac } {
+    s.phase = .Idle
+    s.held = false
+    s.latched = false
+    Mac.swallow_escape(false)
+}
+
+priv fn start(mut s: State, ms: u64) needs { Mac, std.sys.Env, std.sys.Fs } {
+    Mac.record()
+    Mac.warm()
+    Mac.swallow_escape(true)
+    Mac.sound(START_SOUND)
+    s.phase = .Recording
+    s.held = true
+    s.latched = false
+    s.retrying = false
+    s.down_ms = ms
+    s.ticks = 0
+    s.bars = [0.0; 13]
+    let w: f32 = 0.0
+    let h: f32 = 0.0
+    Mac.screen(mut s.x, mut s.y, mut w, mut h)
+    s.x += w / 2.0
+    s.y += 18.0
+    s.dict = load_dictionary()
+}
+
+priv fn hint_words(d: Dictionary) -> str { std.text.join(d.words, "\n") }
+
+priv fn finish(mut s: State, ms: u64) needs { Mac } {
+    go_idle(mut s)
+    if ms < s.down_ms + SHORTEST_MS {
+        Mac.discard()
+        return
+    }
+    s.phase = .Working
+    Mac.sound(STOP_SOUND)
+    Mac.transcribe(std.bytes.of_str(hint_words(s.dict)))
+}
+
+priv fn cancel(mut s: State) needs { Mac } {
+    Mac.discard()
+    go_idle(mut s)
+}
+
+priv fn refresh(mut s: State) {
+    s.shown = search(s.history, s.query, SHOWN)
+}
+
+priv fn label_times(mut s: State) needs { std.sys.Clock } {
+    s.when.clear()
+    let i = s.history.len()
+    while i > 0 {
+        i -= 1
+        s.when.push(std.time.format_civil(local_time(s.history[i].at), "%d %b %Y, %H:%M"))
+    }
+}
+
+priv fn deliver(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let retried = s.retrying
+    let secs = s.ticks.to_f64() * TICK_MS.to_f64() / 1000.0
+    s.retrying = false
+    let text = clean(read_text(TEXT_HEARD), s.dict)
+    if text.is_empty() {
+        show_note(mut s, "Didn't hear anything", mut cmds)
+        return
+    }
+    let entry = Entry { at: now_s(), secs, text: text.clone() }
+    let saved = try append_history(entry)
+    s.history.push(move entry)
+    let spaced = "$text "
+    if retried {
+        Mac.copy(std.bytes.of_str(text))
+        show_note(mut s, "Copied, press ⌘V", mut cmds)
+    } else if Mac.paste(std.bytes.of_str(spaced)) {
+        go_idle(mut s)
+    } else {
+        show_note(mut s, "Copied, press ⌘V", mut cmds)
+    }
+    if saved.is_err() { show_note(mut s, "Couldn't save to history", mut cmds) }
+    s.totals = totals(s.history)
+    if s.open {
+        label_times(mut s)
+        refresh(mut s)
+    }
+}
+
+priv fn open_window(mut s: State) needs { Mac, std.sys.Clock } {
+    s.open = true
+    s.front = true
+    s.can_paste = Mac.access()
+    s.mic = Mac.mic_access()
+    s.totals = totals(s.history)
+    label_times(mut s)
+    refresh(mut s)
+}
+
+priv fn check_installed(mut s: State) needs { Mac } {
+    s.installed.clear()
+    s.outdated.clear()
+    for m in models() {
+        s.installed.push(Mac.model_installed(std.bytes.of_str(m.id)))
+        s.outdated.push(Mac.model_outdated(std.bytes.of_str(m.id)))
+    }
+}
+
+priv fn show_page(mut s: State, page: Page) needs { Mac } {
+    s.page = page
+    if page == .Settings { check_installed(mut s) }
+}
+
+priv fn use_model(mut s: State, id: str, dir: str) needs { Mac } {
+    s.before = .Some(s.settings.clone())
+    s.settings.model = id.clone()
+    s.settings.folder = dir.clone()
+    s.model_error = ""
+    s.loads += 1
+    Mac.model_use(std.bytes.of_str(model_key(s.settings)))
+}
+
+priv fn save(mut s: State) needs { std.sys.Env, std.sys.Fs } {
+    let r = try save_settings(s.settings)
+    if r.is_err() { s.model_error = "Couldn't save your settings." }
+}
+
+priv fn on_model_event(mut s: State, kind: u32) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if kind == EV_MODEL_READY || kind == EV_MODEL_FAILED {
+        s.loads -= 1
+        if s.loads > 0 { return }
+        let before = s.before.take()
+        if kind == EV_MODEL_READY {
+            s.no_model = false
+            if before.is_some() { save(mut s) }
+            return
+        }
+        s.model_error = read_text(TEXT_MODEL_ERROR)
+        if before is .Some(old) {
+            s.settings.model = old.model.clone()
+            s.settings.folder = old.folder.clone()
+            return
+        }
+        s.no_model = true
+        if !Mac.model_installed(std.bytes.of_str(s.settings.model)) { s.model_error = "Download a speech model to start dictating." }
+        if !s.open { open_window(mut s) }
+        show_page(mut s, .Settings)
+        return
+    }
+    if kind == EV_FOLDER { use_model(mut s, "own", read_text(TEXT_FOLDER)); return }
+    let was = s.downloading.take()
+    if kind == EV_DOWNLOAD_FAILED { s.model_error = read_text(TEXT_MODEL_ERROR) }
+    check_installed(mut s)
+    if kind == EV_DOWNLOADED && was is .Some(i) {
+        let id = models()[i].id.clone()
+        if s.no_model || id == s.settings.model { use_model(mut s, id, s.settings.folder.clone()) }
+    }
+}
+
+priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if kind <= EV_ESCAPE {
+        let held_ms = if ms > s.down_ms { ms - s.down_ms } else { 0 }
+        match decide(s.phase, s.held, s.latched, kind, held_ms) {
+            .Start => start(mut s, ms)
+            .Latch => { s.latched = true; s.held = false }
+            .Finish => finish(mut s, ms)
+            .Cancel => cancel(mut s)
+            .Nothing => {}
+        }
+        return
+    }
+    if kind >= EV_MODEL_READY && kind <= EV_FOLDER { on_model_event(mut s, kind) }
+    if kind == EV_CHECKED || kind == EV_CHECK_FAILED {
+        s.checking = false
+        s.checked = kind == EV_CHECKED
+        if !s.checked { s.model_error = read_text(TEXT_MODEL_ERROR) }
+        check_installed(mut s)
+    }
+    if kind == EV_LOOK { s.system_dark = Mac.dark() }
+    if kind == EV_ACTION { on_action(mut s, read_text(TEXT_ACTION)) }
+    if kind == EV_TEXT { deliver(mut s, mut cmds) }
+    if kind == EV_FAILED {
+        s.retrying = false
+        Mac.sound(FAIL_SOUND)
+        show_note(mut s, "Failed. Use Retry in the menu", mut cmds)
+    }
+    if kind == EV_MIC_LOST && s.phase == .Recording {
+        if Mac.first_sample_ms() == 0 {
+            cancel(mut s)
+            Mac.sound(FAIL_SOUND)
+            show_note(mut s, "No microphone", mut cmds)
+        } else {
+            finish(mut s, ms)
+        }
+    }
+    if kind == EV_MENU_HISTORY { open_window(mut s); s.page = .History }
+    if kind == EV_MENU_SETTINGS { open_window(mut s); show_page(mut s, .Settings) }
+    if kind == EV_MENU_DICTIONARY { Mac.open_path(std.bytes.of_str(dictionary_path())) }
+    if kind == EV_MENU_ACCESS { Mac.request_access() }
+    if kind == EV_MENU_QUIT { cmds.quit() }
+    if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
+        s.dict = load_dictionary()
+        if Mac.retry(std.bytes.of_str(hint_words(s.dict))) {
+            s.phase = .Working
+            s.retrying = true
+        } else {
+            show_note(mut s, "Nothing to retry", mut cmds)
+        }
+    }
+}
+
+priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
+    if s.phase != .Recording { return }
+    s.ticks += 1
+    let loud = std.f32.sqrt(Mac.level() * 9.0)
+    s.bar_at = (s.bar_at + 1) % BARS
+    s.bars[s.bar_at] = std.num.min(loud, 1.0)
+    if s.ticks == MIC_WAIT_TICKS && Mac.first_sample_ms() == 0 {
+        cancel(mut s)
+        Mac.sound(FAIL_SOUND)
+        show_note(mut s, "No microphone", mut cmds)
+    }
+}
+
+priv fn model_index(id: str) -> Option<u64> {
+    let all = models()
+    for i in 0..all.len() { if all[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// A button or menu in the window, sent as "name value".
+priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs } {
+    let cut = text.find(" ") catch { std.NotFound { .. } => return }
+    let name = text[0..cut].clone()
+    let value = text[cut + 1..text.len()].clone()
+    if name == "close" { s.open = false; s.query = "" }
+    if name == "page" { show_page(mut s, if value == "settings" { .Settings } else { .History }) }
+    if name == "search" { s.query = value.clone(); refresh(mut s) }
+    if name == "copy" {
+        let i = std.num.parse_u64(value) catch { std.Malformed { .. } => return, std.Overflow { .. } => return }
+        if i < s.history.len() { Mac.copy(std.bytes.of_str(s.history[i].text)) }
+    }
+    if name == "access" { Mac.request_access() }
+    if name == "mic" { s.mic = Mac.mic_access(); if s.mic == 0 { Mac.open_mic_settings() } }
+    if name == "look" { s.settings.look = value.clone(); save(mut s) }
+    if name == "colour" { s.settings.colour = value.clone(); save(mut s) }
+    if name == "pill" { s.settings.pill = value.clone(); save(mut s) }
+    if name == "size" { s.settings.size = value.clone(); save(mut s) }
+    if name == "language" { s.settings.language = value.clone(); save(mut s) }
+    if name == "accent" { s.settings.accent = value.clone(); save(mut s) }
+    if name == "use" { use_model(mut s, value, s.settings.folder.clone()) }
+    if name == "stop" { Mac.model_stop_download() }
+    if name == "folder" { Mac.choose_folder() }
+    if name == "check" {
+        s.checking = true
+        s.checked = false
+        s.model_error = ""
+        Mac.model_check()
+    }
+    if name == "download" && model_index(value) is .Some(i) {
+        s.downloading = .Some(i)
+        s.got = 0
+        s.model_error = ""
+        Mac.model_download(std.bytes.of_str(value))
+    }
+    if name == "delete" {
+        s.model_error = ""
+        if !Mac.model_delete(std.bytes.of_str(value)) { s.model_error = read_text(TEXT_MODEL_ERROR) }
+        check_installed(mut s)
+    }
+}
+
+priv fn publish(mut s: State) needs { Mac } {
+    if s.open { Mac.window(std.bytes.of_str(screen_json(s)), s.front) }
+    s.front = false
+}
+
+priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    match move msg {
+        .Wake => {
+            let ms: u64 = 0
+            loop {
+                let kind = Mac.next_event(mut ms)
+                if kind == 0 { break }
+                on_event(mut s, kind, ms, mut cmds)
+            }
+        }
+        .Tick => { tick(mut s, mut cmds); return }
+        .HideNote(no) => if s.phase == .Note && s.note_no == no { go_idle(mut s) }
+        .Recheck => { s.can_paste = Mac.access(); if s.mic != 0 { s.mic = Mac.mic_access() } }
+        .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
+        .Quit => cmds.quit()
+    }
+    publish(mut s)
+}
+
+priv fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    let size = pill_size(s)
+    sh.window_with(.Pill, "Vein", ui.app.WindowSpec {
+        kind: .OverlayHud {
+            size, origin: .Some(ui.app.Point.new(s.x - size.w / 2.0, s.y)), ignores_mouse: true, visible: s.phase != .Idle
+        }
+    })
+    sh.on_quit(.Quit)
+    sh.fd(s.fd, .Wake)
+    if s.phase == .Recording { sh.every("tick", std.time.millis(TICK_MS), .Tick) }
+    if s.open && s.downloading.is_some() { sh.every("progress", std.time.millis(500), .Progress) }
+    if s.open && (!s.can_paste || s.mic != 1) { sh.every("recheck", std.time.millis(1000), .Recheck) }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, Mac } {
+        let s = State { fd: Mac.start() }
+        try std.sys.Fs.make_dir_all(folder())
+        s.history = load_history()
+        s.settings = load_settings()
+        s.can_paste = Mac.access()
+        s.mic = Mac.mic_access()
+        if !s.can_paste || s.mic != 1 { open_window(mut s) }
+        s.loads = 1
+        Mac.model_start(std.bytes.of_str(model_key(s.settings)))
+        s.system_dark = Mac.dark()
+        publish(mut s)
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        r.set_quit_policy(.Explicit)
+        while r.next(mut s, shell, { _w, st, mut v => draw_pill(st, mut v) }, { mut st, move m, mut c => update(mut st, move m, mut c) }) {
+            let _ = r.with_window(.Pill) { mut w => { let _ = w.set_glass(pill_glass(s)) } }
+        }
+    }
+    0
+}

@@ -1,0 +1,90 @@
+/// The speech models Vein offers. `ms` is the measured time to write an average dictation, see `tools/accents.md`. Ids match `builtIn` in `bridge/`.
+namespace vein
+
+pub struct Model {
+    pub id: str
+    pub name: str
+    pub note: str
+    pub maker: str
+    pub mb: u64
+    pub ms: u64
+}
+
+pub fn models() -> Vec<Model> {
+    [
+        Model { id: "ultra", name: "Parakeet Ultra", note: "Most accurate. Best choice for most people.", maker: "moondream", mb: 632, ms: 46 }
+        Model { id: "phonon25", name: "Phonon 2.5", note: "Closest to Ultra, at almost half the size.", maker: "Fermion Research", mb: 358, ms: 50 }
+        Model { id: "bark", name: "Bark 3.0 Clean", note: "English only. Leaves out fillers and false starts.", maker: "Conway Research", mb: 448, ms: 45 }
+        Model { id: "v2", name: "Parakeet v2", note: "English only.", maker: "NVIDIA", mb: 465, ms: 51 }
+        Model { id: "redux", name: "Parakeet Redux", note: "About a third of the size of Ultra.", maker: "moondream", mb: 220, ms: 112 }
+        Model { id: "110m", name: "Parakeet 110M", note: "English only. The fastest and lightest to run.", maker: "NVIDIA", mb: 228, ms: 15 }
+        Model { id: "tiny-en", name: "TinyASR", note: "English only. The smallest by far.", maker: "Telegram", mb: 38, ms: 113 }
+        Model { id: "tiny-hi", name: "TinyASR Hindi", note: "Writes Hindi, like नमस्ते. Weak in English.", maker: "Telegram", mb: 38, ms: 60 }
+    ]
+}
+
+/// What the speech library is told to load: a model id, or a folder path for the user's own model.
+pub fn model_key(s: Settings) -> str { if s.model == "own" { s.folder.clone() } else { s.model.clone() } }
+
+/// How many words in 1,000 each model gets right, in the order of `models()`. 0: the model doesn't know the language.
+/// Where the numbers come from: `tools/accents.md`.
+pub struct Voice {
+    pub id: str
+    pub label: str
+    pub right: Vec<u64>
+}
+
+pub fn languages() -> Vec<Voice> {
+    [
+        Voice { id: "en", label: "English", right: [] }
+        Voice { id: "hi", label: "Hindi", right: [0, 0, 0, 0, 0, 0, 0, 896] }
+        Voice { id: "eu", label: "Other European", right: [883, 870, 0, 0, 869, 0, 0, 0] }
+    ]
+}
+
+pub fn accents() -> Vec<Voice> {
+    [
+        Voice { id: "", label: "Any", right: [889, 877, 816, 877, 856, 845, 783, 639] }
+        Voice { id: "american", label: "American", right: [899, 893, 822, 885, 876, 859, 800, 682] }
+        Voice { id: "british", label: "British", right: [887, 873, 819, 878, 847, 840, 787, 593] }
+        Voice { id: "catalan", label: "Catalan", right: [884, 871, 805, 872, 861, 826, 778, 608] }
+        Voice { id: "chinese", label: "Chinese", right: [884, 869, 822, 874, 847, 848, 769, 623] }
+        Voice { id: "eastern-european", label: "Eastern European", right: [913, 902, 861, 904, 896, 887, 835, 740] }
+        Voice { id: "egyptian", label: "Egyptian", right: [929, 922, 859, 921, 915, 906, 852, 788] }
+        Voice { id: "indian", label: "Indian", right: [898, 876, 812, 894, 855, 863, 778, 612] }
+        Voice { id: "indonesian", label: "Indonesian", right: [831, 815, 761, 832, 780, 796, 658, 518] }
+        Voice { id: "irish", label: "Irish", right: [897, 885, 831, 886, 859, 857, 799, 622] }
+        Voice { id: "italian", label: "Italian", right: [917, 912, 844, 904, 897, 884, 818, 703] }
+        Voice { id: "jamaican", label: "Jamaican", right: [848, 830, 767, 839, 786, 782, 715, 500] }
+        Voice { id: "kenyan", label: "Kenyan", right: [857, 839, 778, 835, 811, 792, 733, 599] }
+        Voice { id: "latin-american", label: "Latin American", right: [925, 910, 873, 909, 896, 895, 867, 792] }
+        Voice { id: "lithuanian", label: "Lithuanian", right: [926, 921, 836, 912, 907, 896, 821, 712] }
+        Voice { id: "nigerian", label: "Nigerian", right: [878, 853, 774, 859, 836, 801, 766, 528] }
+        Voice { id: "scottish", label: "Scottish", right: [899, 884, 865, 891, 873, 874, 827, 622] }
+        Voice { id: "south-african", label: "South African", right: [918, 918, 878, 921, 895, 887, 832, 712] }
+        Voice { id: "spanish", label: "Spanish", right: [887, 878, 828, 875, 856, 843, 778, 644] }
+        Voice { id: "vietnamese", label: "Vietnamese", right: [813, 804, 723, 807, 775, 768, 674, 552] }
+    ]
+}
+
+pub fn scores(s: Settings) -> Vec<u64> {
+    for l in languages() { if l.id == s.language && !l.right.is_empty() { return l.right.clone() } }
+    for a in accents() { if a.id == s.accent { return a.right.clone() } }
+    accents()[0].right.clone()
+}
+
+/// Model indexes, most accurate first.
+pub fn ranked(right: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..models().len() {
+        let at = out.len()
+        while at > 0 && right[out[at - 1]] < right[i] { at -= 1 }
+        let _ = try out.insert(at, i)
+    }
+    out
+}
+
+/// 1 to 5. Every 25 words in 1,000 behind the best model costs a step, so small, meaningless gaps don't show.
+pub fn accuracy_steps(right: u64, best: u64) -> u64 { 5 - std.num.min((best - right + 12) / 25, 4) }
+
+pub fn speed_steps(ms: u64) -> u64 { if ms <= 25 { 5 } else if ms <= 75 { 4 } else if ms <= 150 { 3 } else if ms <= 300 { 2 } else { 1 } }

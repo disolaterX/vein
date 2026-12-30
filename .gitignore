@@ -1,0 +1,6 @@
+vendor/
+build/
+bridge/.build/
+*.app
+.DS_Store
+local.env

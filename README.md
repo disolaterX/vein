@@ -1,0 +1,73 @@
+<div align="center">
+<img src="docs/icon.png" width="128" alt="Vein icon">
+
+# Vein
+
+**Press right ⌘, speak, and the text appears where you're typing.**
+
+Private dictation for the Mac. Speech is turned into text on your Mac and never uploaded.
+</div>
+
+<p align="center"><img src="docs/settings.png" width="420" alt="Settings in dark mode"> <img src="docs/history.png" width="420" alt="History in dark mode"></p>
+
+## What it does
+
+- **Hold right ⌘ to talk**, or tap once to start and once to stop. Esc cancels.
+- **A small glass pill** shows that it's listening. Pick its size and colour.
+- **Eight open speech models** to choose from, with accuracy and speed ratings for your language and accent. Download, update or delete them in Settings, or use your own Parakeet model.
+- **History** of everything you dictated, with search. It stays on your Mac.
+- **A dictionary** for names and words it gets wrong.
+
+## Which model?
+
+Words right out of 100, measured on casual conversation from the public [EdAcc](https://huggingface.co/datasets/edinburghcstr/edacc) recordings. Clear dictation should do better.
+
+| Model | Size | All accents | Indian English |
+| --- | --- | --- | --- |
+| Parakeet Ultra (default) | 632 MB | 89 | 90 |
+| Phonon 2.5 | 358 MB | 88 | 88 |
+| Parakeet v2 | 465 MB | 88 | 89 |
+| Parakeet Redux | 220 MB | 86 | 86 |
+| Parakeet 110M | 228 MB | 85 | 86 |
+| Bark 3.0 Clean | 448 MB | 82 | 81 |
+| TinyASR | 38 MB | 78 | 78 |
+| TinyASR Hindi | 38 MB | for Hindi | for Hindi |
+
+How this was measured, for 19 accents, and its limits: [tools/accents.md](tools/accents.md).
+
+## Requirements
+
+A Mac with Apple silicon and macOS 26 or later.
+
+## Build it
+
+1. Install Xcode and [Blood](https://github.com/anomalyco/blood) 0.0.27, and put the toolchain folder at `vendor/toolchain`, so that `vendor/toolchain/blood` exists.
+2. Build [TinyASR](https://github.com/dkaraush/tinyasr) with Rust:
+
+   ```sh
+   git clone https://github.com/dkaraush/tinyasr && cd tinyasr
+   git checkout c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+   MACOSX_DEPLOYMENT_TARGET=15.0 cargo build --release --features c-api
+   ```
+
+   Copy `target/release/libtinyasr.a` and `LICENSE` into `vendor/tinyasr/`.
+3. Optional: put `VEIN_IDENTITY="<your signing identity>"` in `local.env`. Without it macOS asks for the permissions again after every build.
+4. Run `./build.sh install`.
+
+On first start Vein asks for the microphone, and for permission to use the right ⌘ key and paste. It shows the steps.
+
+## How it's made
+
+The app is written in [Blood](https://github.com/anomalyco/blood): state, decisions, text cleanup and the recording pill. A small Swift library runs the speech models and draws the window with macOS controls. See [AGENTS.md](AGENTS.md).
+
+## Credits
+
+- [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) runs the Parakeet models.
+- [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0). `bridge/Sources/CTinyASR/include/tinyasr.h` comes from it.
+- Models are downloaded from Hugging Face under their own licences: CC BY 4.0, and Apache 2.0 for TinyASR.
+
+Not related to [AidenGeunGeun/Vein](https://github.com/AidenGeunGeun/Vein), a transcriber for recordings that is also written in Blood.
+
+## Licence
+
+[MIT](LICENSE)

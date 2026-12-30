@@ -1,0 +1,108 @@
+/// What the glass window shows, sent to `bridge/` as JSON after every change.
+namespace vein
+
+@derive(std.Json)
+pub struct Row {
+    pub id: str
+    pub name: str
+    pub note: str
+    pub knows: bool
+    pub best: bool
+    pub fastest: bool
+    pub accuracy: u64
+    pub speed: u64
+    pub right: u64
+    pub ms: u64
+    pub state: str
+    pub mb: u64
+    pub percent: u64
+    pub update: bool
+}
+
+@derive(std.Json)
+pub struct Said {
+    pub id: u64
+    pub text: str
+    pub when: str
+}
+
+@derive(std.Json)
+pub struct Screen {
+    pub page: str
+    pub settings: Settings
+    pub looks: Vec<Choice>
+    pub pills: Vec<Choice>
+    pub sizes: Vec<Choice>
+    pub languages: Vec<Choice>
+    pub accents: Vec<Choice>
+    pub colours: Vec<Colour>
+    pub models: Vec<Row>
+    pub busy: bool
+    pub loading: bool
+    pub checking: bool
+    pub updates: str
+    pub problem: str
+    pub can_paste: bool
+    pub can_hear: bool
+    pub today: u64
+    pub week: u64
+    pub all: u64
+    pub said: Vec<Said>
+}
+
+priv fn model_state(s: State, i: u64, id: str) -> str {
+    let active = s.settings.model == id
+    if s.downloading == .Some(i) { return "downloading" }
+    if active && s.loads > 0 { return "loading" }
+    if active && !s.no_model { return "active" }
+    if i < s.installed.len() && s.installed[i] { "ready" } else { "missing" }
+}
+
+priv fn rows(s: State) -> Vec<Row> {
+    let all = models()
+    let right = scores(s.settings)
+    let order = ranked(right)
+    let quickest: u64 = 0
+    for i in 0..all.len() {
+        if right[i] > 0 && (quickest == 0 || all[i].ms < quickest) { quickest = all[i].ms }
+    }
+    let out: Vec<Row> = []
+    for i in order {
+        let m = all[i].clone()
+        out.push(Row {
+            id: m.id, name: m.name, note: "${m.note} By ${m.maker}.", knows: right[i] > 0
+            best: i == order[0], fastest: right[i] > 0 && m.ms == quickest
+            accuracy: accuracy_steps(right[i], right[order[0]]), speed: speed_steps(m.ms), right: (right[i] + 5) / 10, ms: m.ms
+            state: model_state(s, i, m.id), mb: m.mb, percent: std.num.min(s.got / (m.mb * 10_000), 100)
+            update: i < s.outdated.len() && s.outdated[i]
+        })
+    }
+    out
+}
+
+priv fn choices(all: Vec<Voice>) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    for v in all { out.push(Choice { id: v.id.clone(), label: v.label.clone() }) }
+    out
+}
+
+priv fn updates_note(s: State) -> str {
+    if s.checking { return "Checking…" }
+    if !s.checked { return "" }
+    for old in s.outdated { if old { return "Updates found" } }
+    "Up to date"
+}
+
+pub fn screen_json(s: State) -> str {
+    let said: Vec<Said> = []
+    if s.page == .History {
+        for i in s.shown { said.push(Said { id: i, text: s.history[i].text.clone(), when: s.when[s.history.len() - 1 - i].clone() }) }
+    }
+    std.json.encode(Screen {
+        page: if s.page == .Settings { "settings" } else { "history" }, settings: s.settings.clone()
+        looks: looks(), pills: pills(), sizes: sizes(), languages: choices(languages()), accents: choices(accents()), colours: colours(), models: rows(s)
+        busy: s.downloading.is_some() || s.checking || s.loads > 0, loading: s.loads > 0, checking: s.checking
+        updates: updates_note(s), problem: s.model_error.clone(), can_paste: s.can_paste, can_hear: s.mic == 1
+        today: s.totals.today, week: s.totals.week, all: s.totals.all, said
+    })
+}

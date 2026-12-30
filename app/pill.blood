@@ -1,0 +1,50 @@
+/// The small recording pill at the bottom of the screen: one Blood window made of glass.
+namespace vein
+
+pub const BARS: u64 = 13
+
+/// Glass covers the whole window, so the window is exactly as big as the pill.
+pub fn pill_size(s: State) -> ui.Size {
+    let k = pill_scale(s.settings)
+    let inner = if s.phase == .Working || s.phase == .Note {
+        std.text.char_count(pill_note(s)).to_f32() * (9.5 + 1.5 * k) * 0.56
+    } else {
+        BARS.to_f32() * 4.0 * k - 2.0 * k
+    }
+    ui.Size { w: std.f32.ceil(inner + 24.0 * k), h: std.f32.ceil(24.0 * k) }
+}
+
+priv fn pill_note(s: State) -> str { if s.phase == .Working { "Writing…" } else { s.note.clone() } }
+
+priv fn bar_height(s: State, i: u64) -> f32 {
+    let mid = BARS / 2
+    let away = if i > mid { i - mid } else { mid - i }
+    let taper = 1.0 - away.to_f32() / (mid.to_f32() + 2.0)
+    (2.0 + s.bars[(s.bar_at + BARS - away) % BARS] * 12.0 * taper) * pill_scale(s.settings)
+}
+
+pub fn pill_glass(s: State) -> ui.GlassKnobs {
+    let g = ui.GlassKnobs.glass(.Clear, pill_size(s).h / 2.0)
+    g.appearance = if pill_dark(s.settings, s.system_dark) { .Dark } else { .Light }
+    if s.settings.pill != "glass" {
+        g.tint_rgb = pill_tint(s.settings)
+        g.tint_alpha = 0.75
+    }
+    g
+}
+
+pub fn draw_pill(s: State, mut v: ui.View<Msg>) {
+    let k = pill_scale(s.settings)
+    let ink = ui.Color.from_rgb(if pill_dark(s.settings, s.system_dark) { 0xffffffu32 } else { 0x000000u32 }, 1.0)
+    let bar = v.style(ui.Style { bg: .Some(ink), corners: .Capsule, radius: k })
+    let words = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(9.5 + 1.5 * k, ui.FACE_MEDIUM) })
+    v.row("pill", ui.Box { h: .Fill, gap: 2.0 * k, align: .Center, justify: .Center }) { mut v =>
+        if s.phase == .Recording {
+            for i in 0..BARS {
+                v.col_ix(i, ui.Box { w: .Fixed { pt: 2.0 * k }, h: .Fixed { pt: bar_height(s, i) }, style: bar }) { mut _v => {} }
+            }
+        } else {
+            v.text("note", pill_note(s), words)
+        }
+    }
+}

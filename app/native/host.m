@@ -1,0 +1,579 @@
+#import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#import <ServiceManagement/ServiceManagement.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <os/lock.h>
+#include <stdatomic.h>
+
+enum {
+    EV_KEY_DOWN = 1, EV_KEY_UP, EV_OTHER_KEY, EV_ESCAPE, EV_TEXT, EV_FAILED, EV_MIC_LOST,
+    EV_MENU_HISTORY, EV_MENU_DICTIONARY, EV_MENU_RETRY, EV_MENU_QUIT, EV_MENU_ACCESS,
+    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION,
+};
+
+enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
+
+enum { RATE = 16000, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
+
+typedef struct { uint32_t kind; uint32_t pad; uint64_t ms; } Event;
+
+static int g_pipe[2] = {-1, -1};
+static atomic_bool g_swallow_escape;
+static atomic_bool g_right_down;
+static _Atomic float g_level;
+static _Atomic uint64_t g_first_sample_ms;
+
+static os_unfair_lock g_audio_lock = OS_UNFAIR_LOCK_INIT;
+static NSMutableData *g_audio;
+static bool g_capturing;
+
+static dispatch_queue_t g_mic_queue, g_data_queue, g_speech_queue, g_model_queue;
+static os_unfair_lock g_text_lock = OS_UNFAIR_LOCK_INIT;
+static NSString *g_text[TEXT_COUNT];
+static NSMutableArray<NSString *> *g_actions;
+static uint64_t g_use_count;
+
+static uint64_t now_ms(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000; }
+
+static void post(uint32_t kind) {
+    Event e = {kind, 0, now_ms()};
+    (void)write(g_pipe[1], &e, sizeof e);
+}
+
+static NSString *support_dir(void) {
+    NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *dir = [base stringByAppendingPathComponent:@"Vein"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+
+static void set_text(int slot, NSString *s) {
+    os_unfair_lock_lock(&g_text_lock);
+    g_text[slot] = [s copy];
+    os_unfair_lock_unlock(&g_text_lock);
+}
+
+#pragma mark - Shortcut
+
+static bool access_granted(void) {
+    if (!AXIsProcessTrusted()) return false;
+    if (@available(macOS 27.3, *)) {
+        // macOS 27.3 drops posted keys for apps allowed with "Choose Apps", and its SDK constants are private.
+        return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{@"AXTrustedCheckOptionTargetBundleIdentifier": @"*"});
+    }
+    return true;
+}
+
+static CFMachPortRef g_tap;
+
+static CGEventRef on_key(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *ctx) {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        CGEventTapEnable(g_tap, true);
+        return event;
+    }
+    int64_t code = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    if (type == kCGEventFlagsChanged) {
+        if (code == kVK_RightCommand) {
+            bool down = (CGEventGetFlags(event) & NX_DEVICERCMDKEYMASK) != 0;
+            if (atomic_exchange(&g_right_down, down) != down) post(down ? EV_KEY_DOWN : EV_KEY_UP);
+        } else if (atomic_load(&g_right_down)) {
+            post(EV_OTHER_KEY);
+        }
+        return event;
+    }
+    if (code == kVK_Escape && atomic_load(&g_swallow_escape)) {
+        if (type == kCGEventKeyDown) post(EV_ESCAPE);
+        return NULL;
+    }
+    if (type == kCGEventKeyDown && atomic_load(&g_right_down)) post(EV_OTHER_KEY);
+    return event;
+}
+
+static void run_tap(void) {
+    while (true) {
+        @autoreleasepool {
+            if (access_granted()) {
+                CGEventMask mask = CGEventMaskBit(kCGEventFlagsChanged) | CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp);
+                g_tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, on_key, NULL);
+            }
+            if (g_tap) {
+                CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, g_tap, 0);
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopCommonModes);
+                while (access_granted() && CFMachPortIsValid(g_tap)) {
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, false);
+                    if (!CGEventTapIsEnabled(g_tap)) CGEventTapEnable(g_tap, true);
+                }
+                CFMachPortInvalidate(g_tap);
+                CFRelease(source);
+                CFRelease(g_tap);
+                g_tap = NULL;
+                atomic_store(&g_right_down, false);
+            }
+        }
+        sleep(1);
+    }
+}
+
+#pragma mark - Microphone
+
+@interface VeinMic : NSObject <AVCaptureAudioDataOutputSampleBufferDelegate>
+@property AVCaptureSession *session;
+@end
+
+static VeinMic *g_mic;
+
+@implementation VeinMic
+
+- (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)buffer fromConnection:(AVCaptureConnection *)connection {
+    CMBlockBufferRef block = CMSampleBufferGetDataBuffer(buffer);
+    size_t bytes = block ? CMBlockBufferGetDataLength(block) : 0;
+    if (!bytes) return;
+    NSMutableData *chunk = [NSMutableData dataWithLength:bytes];
+    if (CMBlockBufferCopyDataBytes(block, 0, bytes, chunk.mutableBytes) != kCMBlockBufferNoErr) return;
+    const float *s = chunk.bytes;
+    size_t n = bytes / sizeof(float);
+    float sum = 0;
+    for (size_t i = 0; i < n; i++) sum += s[i] * s[i];
+    atomic_store(&g_level, sqrtf(sum / (float)n));
+    bool full = false;
+    os_unfair_lock_lock(&g_audio_lock);
+    if (g_capturing) {
+        if (g_audio.length == 0) atomic_store(&g_first_sample_ms, now_ms());
+        [g_audio appendData:chunk];
+        full = g_audio.length >= (NSUInteger)MAX_SECONDS * RATE * sizeof(float);
+        if (full) g_capturing = false;
+    }
+    os_unfair_lock_unlock(&g_audio_lock);
+    if (full) post(EV_MIC_LOST);
+}
+
+- (void)lost:(NSNotification *)note { post(EV_MIC_LOST); }
+
+- (BOOL)open {
+    [self close];
+    AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:@"BuiltInMicrophoneDevice"]
+        ?: [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+    AVCaptureDeviceInput *input = device ? [AVCaptureDeviceInput deviceInputWithDevice:device error:nil] : nil;
+    AVCaptureAudioDataOutput *output = [AVCaptureAudioDataOutput new];
+    AVCaptureSession *session = [AVCaptureSession new];
+    if (!input || ![session canAddInput:input] || ![session canAddOutput:output]) return NO;
+    output.audioSettings = @{
+        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
+        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO,
+        AVLinearPCMIsNonInterleaved: @NO,
+    };
+    [output setSampleBufferDelegate:self queue:g_data_queue];
+    [session addInput:input];
+    [session addOutput:output];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:self selector:@selector(lost:) name:AVCaptureSessionRuntimeErrorNotification object:session];
+    [center addObserver:self selector:@selector(lost:) name:AVCaptureDeviceWasDisconnectedNotification object:device];
+    self.session = session;
+    [session startRunning];
+    return session.running;
+}
+
+- (void)close {
+    if (!self.session) return;
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    [self.session stopRunning];
+    self.session = nil;
+    atomic_store(&g_level, 0);
+}
+
+@end
+
+void vein_record(void) {
+    os_unfair_lock_lock(&g_audio_lock);
+    g_audio = [NSMutableData dataWithCapacity:RATE * sizeof(float) * 30];
+    g_capturing = true;
+    os_unfair_lock_unlock(&g_audio_lock);
+    atomic_store(&g_first_sample_ms, 0);
+    dispatch_async(g_mic_queue, ^{ if (![g_mic open]) post(EV_MIC_LOST); });
+}
+
+uint64_t vein_first_sample_ms(void) { return atomic_load(&g_first_sample_ms); }
+float vein_level(void) { return atomic_load(&g_level); }
+void vein_swallow_escape(bool on) { atomic_store(&g_swallow_escape, on); }
+
+static NSData *take_audio(void) {
+    os_unfair_lock_lock(&g_audio_lock);
+    NSData *data = g_audio;
+    g_audio = nil;
+    g_capturing = false;
+    os_unfair_lock_unlock(&g_audio_lock);
+    return data ?: [NSData data];
+}
+
+void vein_discard(void) {
+    (void)take_audio();
+    dispatch_async(g_mic_queue, ^{ [g_mic close]; });
+}
+
+#pragma mark - Speech
+
+static void *g_speech;
+
+static void *speech_symbol(const char *name) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"libVeinSpeech.dylib"];
+        g_speech = dlopen(path.fileSystemRepresentation, RTLD_NOW);
+    });
+    return g_speech ? dlsym(g_speech, name) : NULL;
+}
+
+static NSString *string_from(const uint8_t *p, size_t n) {
+    return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+static void keep_error(const char *symbol) {
+    char *(*error)(void) = speech_symbol(symbol);
+    char *why = error ? error() : NULL;
+    set_text(TEXT_MODEL_ERROR, why ? @(why) : @"The speech library is missing.");
+    free(why);
+}
+
+static void unload_when_idle(void) {
+    uint64_t mark = ++g_use_count;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, IDLE_UNLOAD_SECONDS * NSEC_PER_SEC), g_speech_queue, ^{
+        if (mark != g_use_count) return;
+        void (*unload)(void) = speech_symbol("vein_speech_unload");
+        if (unload) unload();
+    });
+}
+
+void vein_warm(void) {
+    dispatch_async(g_speech_queue, ^{
+        int32_t (*load)(void) = speech_symbol("vein_speech_load");
+        if (load) load();
+        unload_when_idle();
+    });
+}
+
+void vein_model_start(const uint8_t *id, size_t n) {
+    NSString *name = string_from(id, n);
+    dispatch_async(g_speech_queue, ^{
+        void (*select)(const char *) = speech_symbol("vein_speech_select");
+        int32_t (*load)(void) = speech_symbol("vein_speech_load");
+        if (select) select(name.UTF8String);
+        bool ok = load && load();
+        if (!ok) keep_error("vein_speech_error");
+        post(ok ? EV_MODEL_READY : EV_MODEL_FAILED);
+        unload_when_idle();
+    });
+}
+
+void vein_model_use(const uint8_t *id, size_t n) {
+    NSString *name = string_from(id, n);
+    dispatch_async(g_model_queue, ^{
+        int32_t (*prepare)(const char *) = speech_symbol("vein_speech_prepare");
+        void (*adopt)(void) = speech_symbol("vein_speech_adopt");
+        if (!prepare || !adopt || !prepare(name.UTF8String)) {
+            keep_error("vein_speech_error");
+            post(EV_MODEL_FAILED);
+            return;
+        }
+        dispatch_async(g_speech_queue, ^{
+            adopt();
+            post(EV_MODEL_READY);
+            unload_when_idle();
+        });
+    });
+}
+
+bool vein_model_installed(const uint8_t *id, size_t n) {
+    int32_t (*installed)(const char *) = speech_symbol("vein_speech_installed");
+    return installed && installed(string_from(id, n).UTF8String);
+}
+
+bool vein_model_outdated(const uint8_t *id, size_t n) {
+    int32_t (*outdated)(const char *) = speech_symbol("vein_speech_outdated");
+    return outdated && outdated(string_from(id, n).UTF8String);
+}
+
+bool vein_model_delete(const uint8_t *id, size_t n) {
+    int32_t (*delete)(const char *) = speech_symbol("vein_speech_remove");
+    if (delete && delete(string_from(id, n).UTF8String)) return true;
+    keep_error("vein_speech_download_error");
+    return false;
+}
+
+static void checked(int32_t result) {
+    if (result != 1) keep_error("vein_speech_download_error");
+    post(result == 1 ? EV_CHECKED : EV_CHECK_FAILED);
+}
+
+void vein_model_check(void) {
+    void (*check)(void (*)(int32_t)) = speech_symbol("vein_speech_check");
+    if (check) check(checked);
+    else checked(0);
+}
+
+uint64_t vein_model_bytes(const uint8_t *id, size_t n) {
+    uint64_t (*bytes)(const char *) = speech_symbol("vein_speech_bytes");
+    return bytes ? bytes(string_from(id, n).UTF8String) : 0;
+}
+
+static void downloaded(int32_t result) {
+    if (result == 0) keep_error("vein_speech_download_error");
+    post(result == 1 ? EV_DOWNLOADED : result == 2 ? EV_DOWNLOAD_STOPPED : EV_DOWNLOAD_FAILED);
+}
+
+void vein_model_download(const uint8_t *id, size_t n) {
+    void (*download)(const char *, void (*)(int32_t)) = speech_symbol("vein_speech_download");
+    if (download) download(string_from(id, n).UTF8String, downloaded);
+    else downloaded(0);
+}
+
+void vein_model_stop_download(void) {
+    void (*stop)(void) = speech_symbol("vein_speech_stop");
+    if (stop) stop();
+}
+
+void vein_choose_folder(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseFiles = NO;
+        panel.canChooseDirectories = YES;
+        panel.message = @"Choose the folder that holds the model's .mlmodelc files";
+        [NSApp activateIgnoringOtherApps:YES];
+        [panel beginWithCompletionHandler:^(NSModalResponse response) {
+            if (response != NSModalResponseOK) return;
+            set_text(TEXT_FOLDER, panel.URL.path);
+            post(EV_FOLDER);
+        }];
+    });
+}
+
+static NSString *last_audio_path(void) { return [support_dir() stringByAppendingPathComponent:@"last-recording.f32"]; }
+
+static void transcribe(NSData *audio, NSString *words) {
+    dispatch_async(g_speech_queue, ^{
+        char *(*run)(const float *, long, const char *) = speech_symbol("vein_speech_transcribe");
+        if (!run) { post(EV_FAILED); return; }
+        char *text = run(audio.bytes, (long)(audio.length / sizeof(float)), words.UTF8String);
+        if (text) {
+            set_text(TEXT_HEARD, @(text));
+            free(text);
+            post(EV_TEXT);
+        } else {
+            post(EV_FAILED);
+        }
+        unload_when_idle();
+    });
+}
+
+void vein_transcribe(const uint8_t *words, size_t n) {
+    NSString *terms = string_from(words, n);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), g_mic_queue, ^{
+        NSData *audio = take_audio();
+        [audio writeToFile:last_audio_path() options:NSDataWritingAtomic error:nil];
+        transcribe(audio, terms);
+        [g_mic close];
+    });
+}
+
+bool vein_retry(const uint8_t *words, size_t n) {
+    NSData *audio = [NSData dataWithContentsOfFile:last_audio_path()];
+    if (!audio.length) return false;
+    transcribe(audio, string_from(words, n));
+    return true;
+}
+
+size_t vein_text(uint32_t slot, uint8_t *out, size_t cap) {
+    os_unfair_lock_lock(&g_text_lock);
+    if (slot == TEXT_ACTION) {
+        g_text[slot] = g_actions.firstObject;
+        if (g_actions.count) [g_actions removeObjectAtIndex:0];
+    }
+    NSData *d = [g_text[slot] dataUsingEncoding:NSUTF8StringEncoding];
+    os_unfair_lock_unlock(&g_text_lock);
+    if (d.length <= cap) memcpy(out, d.bytes, d.length);
+    return d.length;
+}
+
+#pragma mark - Window
+
+static void picked(const char *action) {
+    os_unfair_lock_lock(&g_text_lock);
+    [g_actions addObject:@(action)];
+    os_unfair_lock_unlock(&g_text_lock);
+    post(EV_ACTION);
+}
+
+void vein_window(const uint8_t *json, size_t n, bool front) {
+    void (*show)(const char *, bool) = speech_symbol("vein_ui_window");
+    if (show) show(string_from(json, n).UTF8String, front);
+}
+
+#pragma mark - Paste
+
+static NSArray<NSPasteboardItem *> *copy_items(NSPasteboard *board) {
+    NSMutableArray *saved = [NSMutableArray array];
+    for (NSPasteboardItem *item in board.pasteboardItems) {
+        NSPasteboardItem *copy = [NSPasteboardItem new];
+        for (NSPasteboardType type in item.types) {
+            NSData *data = [item dataForType:type];
+            if (data) [copy setData:data forType:type];
+        }
+        [saved addObject:copy];
+    }
+    return saved;
+}
+
+void vein_copy(const uint8_t *text, size_t n) {
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board clearContents];
+    [board setString:string_from(text, n) forType:NSPasteboardTypeString];
+}
+
+bool vein_paste(const uint8_t *text, size_t n) {
+    if (!access_granted()) { vein_copy(text, n); return false; }
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    NSArray *saved = copy_items(board);
+    [board clearContents];
+    [board setString:string_from(text, n) forType:NSPasteboardTypeString];
+    [board setString:@"" forType:@"org.nspasteboard.TransientType"];
+    NSInteger stamp = board.changeCount;
+    CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
+    for (int down = 1; down >= 0; down--) {
+        CGEventRef key = CGEventCreateKeyboardEvent(source, kVK_ANSI_V, down);
+        CGEventSetFlags(key, kCGEventFlagMaskCommand);
+        CGEventPost(kCGSessionEventTap, key);
+        CFRelease(key);
+    }
+    CFRelease(source);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (board.changeCount != stamp) return;
+        [board clearContents];
+        if (saved.count) [board writeObjects:saved];
+    });
+    return true;
+}
+
+#pragma mark - Menu bar
+
+@interface VeinMenu : NSObject <NSMenuDelegate>
+@property NSStatusItem *item;
+@property NSMenuItem *login, *access;
+@end
+
+static VeinMenu *g_menu;
+
+@implementation VeinMenu
+
+- (NSMenuItem *)add:(NSString *)title event:(int)event {
+    NSMenuItem *row = [self.item.menu addItemWithTitle:title action:@selector(pick:) keyEquivalent:@""];
+    row.target = self;
+    row.tag = event;
+    return row;
+}
+
+- (void)build {
+    self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    NSImage *icon = [NSImage imageWithSystemSymbolName:@"drop.fill" accessibilityDescription:@"Vein"];
+    icon.template = YES;
+    self.item.button.image = icon;
+    self.item.menu = [NSMenu new];
+    self.item.menu.delegate = self;
+    self.access = [self add:@"Allow shortcut and paste…" event:EV_MENU_ACCESS];
+    [self add:@"History" event:EV_MENU_HISTORY];
+    [self add:@"Settings…" event:EV_MENU_SETTINGS];
+    [self add:@"Edit dictionary" event:EV_MENU_DICTIONARY];
+    [self add:@"Retry last recording" event:EV_MENU_RETRY];
+    [self.item.menu addItem:NSMenuItem.separatorItem];
+    self.login = [self.item.menu addItemWithTitle:@"Start at login" action:@selector(toggleLogin) keyEquivalent:@""];
+    self.login.target = self;
+    [self add:@"Quit Vein" event:EV_MENU_QUIT];
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    self.access.hidden = access_granted();
+    self.login.state = SMAppService.mainAppService.status == SMAppServiceStatusEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)lookChanged { post(EV_LOOK); }
+
+- (void)pick:(NSMenuItem *)row { post((uint32_t)row.tag); }
+
+- (void)toggleLogin {
+    SMAppService *app = SMAppService.mainAppService;
+    if (app.status == SMAppServiceStatusEnabled) [app unregisterAndReturnError:nil];
+    else [app registerAndReturnError:nil];
+}
+
+@end
+
+#pragma mark - Start
+
+int32_t vein_start(void) {
+    pipe(g_pipe);
+    fcntl(g_pipe[0], F_SETFL, O_NONBLOCK);
+    fcntl(g_pipe[1], F_SETFL, O_NONBLOCK);
+    dispatch_queue_attr_t high = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    g_mic_queue = dispatch_queue_create("vein.mic", high);
+    g_data_queue = dispatch_queue_create("vein.mic.data", high);
+    g_speech_queue = dispatch_queue_create("vein.speech", high);
+    g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);
+    g_mic = [VeinMic new];
+    g_actions = [NSMutableArray array];
+    void (*ui)(void (*)(const char *)) = speech_symbol("vein_ui_start");
+    if (ui) ui(picked);
+    [NSThread detachNewThreadWithBlock:^{ run_tap(); }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_menu = [VeinMenu new];
+        [g_menu build];
+        [NSDistributedNotificationCenter.defaultCenter addObserver:g_menu selector:@selector(lookChanged)
+            name:@"AppleInterfaceThemeChangedNotification" object:nil];
+    });
+    return g_pipe[0];
+}
+
+uint32_t vein_next_event(uint64_t *ms) {
+    Event e;
+    if (read(g_pipe[0], &e, sizeof e) != sizeof e) return 0;
+    *ms = e.ms;
+    return e.kind;
+}
+
+bool vein_dark(void) {
+    return [[NSUserDefaults.standardUserDefaults stringForKey:@"AppleInterfaceStyle"] isEqualToString:@"Dark"];
+}
+
+bool vein_access(void) { return access_granted(); }
+
+void vein_request_access(void) {
+    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt: @YES});
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"]];
+}
+
+uint32_t vein_mic_access(void) {
+    AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status == AVAuthorizationStatusNotDetermined) [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL ok) {}];
+    return status == AVAuthorizationStatusAuthorized ? 1 : status == AVAuthorizationStatusNotDetermined ? 2 : 0;
+}
+
+void vein_open_mic_settings(void) {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
+}
+
+void vein_screen(float *x, float *y, float *w, float *h) {
+    NSScreen *screen = NSScreen.mainScreen;
+    for (NSScreen *s in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation, s.frame)) screen = s;
+    NSRect f = screen.visibleFrame;
+    *x = (float)f.origin.x; *y = (float)f.origin.y; *w = (float)f.size.width; *h = (float)f.size.height;
+}
+
+void vein_sound(uint32_t which) {
+    NSSound *sound = [NSSound soundNamed:which == 0 ? @"Tink" : which == 1 ? @"Pop" : @"Basso"];
+    sound.volume = 0.25;
+    [sound stop];
+    [sound play];
+}
+
+void vein_open_path(const uint8_t *path, size_t n) {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:string_from(path, n)]];
+}

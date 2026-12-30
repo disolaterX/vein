@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+ROOT=$PWD
+BLOOD="$ROOT/vendor/toolchain/blood"
+[ -f local.env ] && . ./local.env
+IDENTITY="${VEIN_IDENTITY:--}"
+APP="$ROOT/build/Vein.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
+
+(cd bridge && swift build -c release)
+cp -f bridge/.build/release/libVeinSpeech.dylib "$APP/Contents/Frameworks/"
+strip -x "$APP/Contents/Frameworks/libVeinSpeech.dylib" 2>/dev/null
+(cd app && "$BLOOD" build vein.main -o "$APP/Contents/MacOS/Vein")
+cp -f vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
+cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
+[ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
+
+cat > "$APP/Contents/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Vein</string>
+<key>CFBundleExecutable</key><string>Vein</string>
+<key>CFBundleIdentifier</key><string>com.disolaterx.vein</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Vein</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
+<key>NSAppSleepDisabled</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Vein records while you dictate and turns it into text on this Mac.</string>
+</dict></plist>
+P
+
+codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/libVeinSpeech.dylib"
+codesign --force --sign "$IDENTITY" "$APP"
+codesign --verify --strict "$APP"
+
+if [ "${1:-}" = install ]; then
+    osascript -e 'tell application id "com.disolaterx.vein" to quit' 2>/dev/null || true
+    while pgrep -qx Vein; do sleep 0.2; done
+    ditto "$APP" /Applications/Vein.app
+    open /Applications/Vein.app
+fi
+echo "built $APP"

@@ -1,0 +1,162 @@
+/// Turns raw speech text into text worth pasting.
+namespace vein
+
+pub struct Rule {
+    pub from: Vec<str>
+    pub to: str
+}
+
+pub struct Dictionary {
+    pub words: Vec<str> = []
+    pub rules: Vec<Rule> = []
+}
+
+priv const FILLERS: [str; 9] = ["um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "hm", "mmm"]
+priv const REPEATABLE: [str; 24] = [
+    "very", "really", "so", "no", "yes", "yeah", "bye", "ha", "that", "had", "go", "come",
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "zero", "ok", "okay",
+]
+
+priv fn listed(xs: [str], x: str) -> bool {
+    for y in xs { if y == x { return true } }
+    false
+}
+
+priv fn is_edge(b: u8) -> bool {
+    b == '.' || b == ',' || b == '!' || b == '?' || b == ':' || b == ';' || b == '"' || b == '(' || b == ')'
+}
+
+/// The word inside its punctuation, as byte offsets.
+priv fn core_span(w: str) -> (u64, u64) {
+    let a: u64 = 0
+    let b = w.len()
+    while a < b && is_edge(w.byte(a)) { a += 1 }
+    while b > a && is_edge(w.byte(b - 1)) { b -= 1 }
+    (a, b)
+}
+
+priv fn core(w: str) -> str {
+    let (a, b) = core_span(w)
+    std.text.lower(w[a..b])
+}
+
+priv fn ends_sentence(w: str) -> bool { w.ends_with(".") || w.ends_with("!") || w.ends_with("?") }
+
+priv fn capitalised(w: str) -> str {
+    if w.is_empty() { return "" }
+    let first = w.byte(0)
+    if !std.text.is_ascii_lower(first) { return w.clone() }
+    let out: str = ""
+    let at = (first - 'a').to_u64()
+    out.push("ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1])
+    out.push(w[1..w.len()])
+    out
+}
+
+priv fn split_words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in s.lines() {
+        for w in line.split(" ") { if !w.trim().is_empty() { out.push(w.trim().clone()) } }
+    }
+    out
+}
+
+priv fn drop_noise(words: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let capital = false
+    for w in words {
+        let c = core(w)
+        if listed(FILLERS, c) {
+            let starts = out.is_empty() || ends_sentence(out[out.len() - 1])
+            if starts { capital = true }
+            if ends_sentence(w) && !starts {
+                let last = out[out.len() - 1].clone()
+                let (_, b) = core_span(last)
+                let fixed = last[0..b].clone()
+                fixed.push(w[w.len() - 1..w.len()])
+                out[out.len() - 1] = move fixed
+            }
+            continue
+        }
+        if !out.is_empty() && !c.is_empty() && !listed(REPEATABLE, c) && core(out[out.len() - 1]) == c {
+            let (_, prev_end) = core_span(out[out.len() - 1])
+            if prev_end == out[out.len() - 1].len() || out[out.len() - 1].ends_with(",") {
+                let (a, b) = core_span(out[out.len() - 1])
+                let kept = out[out.len() - 1][a..b].clone()
+                let (_, tail) = core_span(w)
+                kept.push(w[tail..w.len()])
+                out[out.len() - 1] = move kept
+                continue
+            }
+        }
+        out.push(if capital { capitalised(w) } else { w.clone() })
+        capital = false
+    }
+    out
+}
+
+priv fn rule_matches(rule: Rule, words: Vec<str>, at: u64) -> bool {
+    let n = rule.from.len()
+    if n == 0 || at + n > words.len() { return false }
+    for i in 0..n {
+        if core(words[at + i]) != rule.from[i] { return false }
+        let (a, b) = core_span(words[at + i])
+        if i + 1 < n && b < words[at + i].len() { return false }
+        if i > 0 && a > 0 { return false }
+    }
+    true
+}
+
+priv fn apply_rules(words: Vec<str>, rules: Vec<Rule>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < words.len() {
+        let used: u64 = 0
+        for r in rules {
+            if used == 0 && rule_matches(r, words, i) {
+                let first = words[i]
+                let last = words[i + r.from.len() - 1]
+                let (a, _) = core_span(first)
+                let (_, b) = core_span(last)
+                let w = first[0..a].clone()
+                w.push(r.to)
+                w.push(last[b..last.len()])
+                out.push(move w)
+                used = r.from.len()
+            }
+        }
+        if used == 0 {
+            out.push(words[i].clone())
+            used = 1
+        }
+        i += used
+    }
+    out
+}
+
+pub fn clean(raw: str, dict: Dictionary) -> str {
+    let words = apply_rules(drop_noise(split_words(raw)), dict.rules)
+    let kept: Vec<str> = []
+    for w in words { if !w.is_empty() { kept.push(w.clone()) } }
+    std.text.join(kept, " ")
+}
+
+/// One entry per line: `word` to listen for, or `heard => written` to replace.
+pub fn Dictionary.parse(text: str) -> Dictionary {
+    let d = Dictionary {}
+    for line in text.lines() {
+        let l = line.trim()
+        if l.is_empty() || l.starts_with("#") { continue }
+        let cut = l.find("=>") catch { std.NotFound { .. } => l.len() }
+        if cut == l.len() {
+            d.words.push(l.clone())
+            continue
+        }
+        let from: Vec<str> = []
+        for w in split_words(l[0..cut]) { from.push(core(w)) }
+        if !from.is_empty() { d.rules.push(Rule { from: move from, to: l[cut + 2..l.len()].trim().clone() }) }
+    }
+    d
+}
+
+pub fn word_count(s: str) -> u64 { split_words(s).len() }

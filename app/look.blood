@@ -1,0 +1,79 @@
+/// Colours, and the choices kept in `settings.json`.
+namespace vein
+
+@derive(std.Json)
+pub struct Settings {
+    pub look: str = "system"
+    pub colour: str = "blood"
+    pub pill: str = "glass"
+    pub size: str = "medium"
+    pub model: str = "ultra"
+    pub folder: str = ""
+    pub language: str = "en"
+    pub accent: str = ""
+}
+
+@derive(std.Json)
+pub struct Choice {
+    pub id: str
+    pub label: str
+}
+
+@derive(std.Json)
+pub struct Colour {
+    pub id: str
+    pub rgb: u32
+}
+
+pub fn looks() -> Vec<Choice> {
+    [Choice { id: "system", label: "System" }, Choice { id: "light", label: "Light" }, Choice { id: "dark", label: "Dark" }]
+}
+
+pub fn pills() -> Vec<Choice> {
+    [Choice { id: "glass", label: "Glass" }, Choice { id: "black", label: "Black" }, Choice { id: "white", label: "White" }, Choice { id: "colour", label: "Colour" }]
+}
+
+pub fn sizes() -> Vec<Choice> {
+    [Choice { id: "small", label: "Small" }, Choice { id: "medium", label: "Medium" }, Choice { id: "large", label: "Large" }]
+}
+
+pub fn colours() -> Vec<Colour> {
+    [
+        Colour { id: "blood", rgb: 0xdc2626u32 }, Colour { id: "amber", rgb: 0xb45309u32 }
+        Colour { id: "forest", rgb: 0x15803du32 }, Colour { id: "ocean", rgb: 0x2563ebu32 }
+        Colour { id: "violet", rgb: 0x7c3aedu32 }, Colour { id: "graphite", rgb: 0x52525bu32 }
+    ]
+}
+
+pub fn is_dark(s: Settings, system_dark: bool) -> bool {
+    if s.look == "dark" { true } else if s.look == "light" { false } else { system_dark }
+}
+
+/// Whether the pill is dark glass with white ink, or light glass with black ink.
+pub fn pill_dark(s: Settings, system_dark: bool) -> bool {
+    if s.pill == "white" { false } else if s.pill == "glass" { is_dark(s, system_dark) } else { true }
+}
+
+pub fn pill_tint(s: Settings) -> u32 {
+    if s.pill == "white" { return 0xffffffu32 }
+    if s.pill == "colour" { for c in colours() { if c.id == s.colour { return c.rgb } } }
+    0x000000u32
+}
+
+pub fn pill_scale(s: Settings) -> f32 {
+    if s.size == "small" { 1.0 } else if s.size == "large" { 1.66 } else { 1.33 }
+}
+
+priv fn settings_path() -> str needs { std.sys.Env } { std.path.join(folder(), "settings.json") }
+
+pub fn load_settings() -> Settings needs { std.sys.Env, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(settings_path()) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    match try std.json.decode<Settings>(text) {
+        .Ok(s) => s.clone()
+        .Err(_) => Settings {}
+    }
+}
+
+pub fn save_settings(s: Settings) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(settings_path(), std.bytes.of_str(std.json.encode(s)))?
+}
