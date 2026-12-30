@@ -10,6 +10,12 @@ Private dictation for the Mac. Speech is turned into text on your Mac and never 
 
 <p align="center"><img src="docs/settings.png" width="420" alt="Settings in dark mode"> <img src="docs/history.png" width="420" alt="History in dark mode"></p>
 
+## Download
+
+**[Download Vein](https://github.com/disolaterX/vein/releases/latest)**, open the zip and drag Vein to Applications. It is signed and checked by Apple. You need a Mac with Apple silicon and macOS 26 or later.
+
+On first start Vein asks for the microphone. It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
+
 ## What it does
 
 - **Hold right ⌘ to talk**, or tap once to start and once to stop. Esc cancels.
@@ -36,11 +42,7 @@ Words right out of 100, measured on casual conversation from the public [EdAcc](
 
 How this was measured, for 19 accents, and its limits: [tools/accents.md](tools/accents.md).
 
-## Requirements
-
-A Mac with Apple silicon and macOS 26 or later.
-
-## Build it
+## Build it yourself
 
 1. Install Xcode and [Blood](https://github.com/anomalyco/blood) 0.0.27, and put the toolchain folder at `vendor/toolchain`, so that `vendor/toolchain/blood` exists.
 2. Build [TinyASR](https://github.com/dkaraush/tinyasr) with Rust:
@@ -54,8 +56,6 @@ A Mac with Apple silicon and macOS 26 or later.
    Copy `target/release/libtinyasr.a` and `LICENSE` into `vendor/tinyasr/`.
 3. Optional: put `VEIN_IDENTITY="<your signing identity>"` in `local.env`. Without it macOS asks for the permissions again after every build.
 4. Run `./build.sh install`.
-
-On first start Vein asks for the microphone. It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
 
 ## How it's made
 
