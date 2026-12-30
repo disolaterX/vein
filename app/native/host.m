@@ -664,6 +664,7 @@ static VeinMenu *g_menu;
 #pragma mark - Start
 
 int32_t vein_start(void) {
+    [NSUserDefaults.standardUserDefaults setObject:@"WhenScrolling" forKey:@"AppleShowScrollBars"];
     pipe(g_pipe);
     fcntl(g_pipe[0], F_SETFL, O_NONBLOCK);
     fcntl(g_pipe[1], F_SETFL, O_NONBLOCK);
