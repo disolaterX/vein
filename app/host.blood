@@ -9,6 +9,7 @@ pub extern service Mac {
     fn mic_access() -> u32 = "vein_mic_access"
     fn open_mic_settings() = "vein_open_mic_settings"
     fn record() = "vein_record"
+    fn mic_shut() -> bool = "vein_mic_shut"
     fn first_sample_ms() -> u64 = "vein_first_sample_ms"
     fn level() -> f32 = "vein_level"
     fn swallow_escape(on: bool) = "vein_swallow_escape"

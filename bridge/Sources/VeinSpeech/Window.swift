@@ -24,6 +24,7 @@ struct Screen: Decodable, Equatable {
     let today, week, all: Int
     let said: [Said]
 
+    var offers_paste: Bool { !can_paste && (page == "settings" || all == 0) }
     var rgb: Int { colours.first { $0.id == settings.colour }?.rgb ?? 0 }
 }
 
@@ -102,7 +103,7 @@ struct WindowView: View {
         if let screen = model.screen {
             NavigationStack {
                 page(screen)
-                    .safeAreaInset(edge: .top) { if !screen.can_paste || !screen.can_hear { SetupView(screen: screen) } }
+                    .safeAreaInset(edge: .top) { if screen.offers_paste || !screen.can_hear { SetupView(screen: screen) } }
                     .navigationTitle("Vein")
                     .toolbar { tabs(screen) }
             }
@@ -148,15 +149,17 @@ struct SetupView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if !screen.can_paste {
+            if screen.offers_paste {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Let Vein use the right Command key and paste").font(.headline)
-                    Text("1.  Click Open Settings below.")
-                    Text("2.  Scroll to the bottom of the app list and click the small + button.")
-                    Text("3.  Open Applications and choose Vein.")
-                    Text("4.  Pick Override System Protections. Choose Apps won't work.")
-                    Text("5.  Click OK on all five items, then Allow System & App Protection Override.")
-                    Text("This box goes away by itself when it's done.").font(.callout).foregroundStyle(.secondary)
+                    Text("Let Vein paste for you").font(.headline)
+                    Text("Vein copies what you said, and you press ⌘V. Allow this and it pastes by itself.")
+                    if #available(macOS 27.3, *) {
+                        Text("1.  Click Open Settings, then the small + button under the app list.")
+                        Text("2.  Choose Vein in Applications.")
+                        Text("3.  Pick Override System Protections and allow it. Choose Apps won't work.")
+                    } else {
+                        Text("Click Open Settings and turn on Vein in the list.")
+                    }
                     Button("Open Settings") { tell("access") }.buttonStyle(.glassProminent).tint(theme)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
