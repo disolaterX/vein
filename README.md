@@ -13,6 +13,7 @@ Private dictation for the Mac. Speech is turned into text on your Mac and never 
 ## What it does
 
 - **Hold right ⌘ to talk**, or tap once to start and once to stop. Esc cancels.
+- **Or choose your own shortcut**: one key such as fn, several such as right ⌘ + right ⌥, or a combination such as ⌥Space. Hold, tap, double tap, or tap and then hold.
 - **A small glass pill** shows that it's listening. Pick its size and colour.
 - **Eight open speech models** to choose from, with accuracy and speed ratings for your language and accent. Download, update or delete them in Settings, or use your own Parakeet model.
 - **History** of everything you dictated, with search. It stays on your Mac.

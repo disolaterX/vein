@@ -11,6 +11,9 @@ pub struct Settings {
     pub folder: str = ""
     pub language: str = "en"
     pub accent: str = ""
+    pub keys: str = "m:16"
+    pub keys_name: str = "right ⌘"
+    pub trigger: str = "hold_tap"
 }
 
 @derive(std.Json)
@@ -23,6 +26,25 @@ pub struct Choice {
 pub struct Colour {
     pub id: str
     pub rgb: u32
+}
+
+pub fn triggers() -> Vec<Choice> {
+    [
+        Choice { id: "hold_tap", label: "Hold, or tap to start and stop" }
+        Choice { id: "hold", label: "Hold while you speak" }
+        Choice { id: "tap", label: "Tap to start and stop" }
+        Choice { id: "double_tap", label: "Double tap to start, tap to stop" }
+        Choice { id: "double_hold", label: "Tap, then hold while you speak" }
+    ]
+}
+
+/// How to dictate with the chosen shortcut.
+pub fn how_to(s: Settings) -> str {
+    let keys = s.keys_name.clone()
+    if s.trigger == "tap" { return "Press $keys, speak, then press it again." }
+    if s.trigger == "double_tap" { return "Press $keys twice, speak, then press it once." }
+    if s.trigger == "double_hold" { return "Press $keys, then press and hold it while you speak." }
+    "Hold $keys, speak, then let go."
 }
 
 pub fn looks() -> Vec<Choice> {

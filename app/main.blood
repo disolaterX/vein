@@ -1,4 +1,4 @@
-/// Vein: press right Command, speak, and the words are pasted where you are typing.
+/// Vein: press the shortcut, speak, and the words are pasted where you are typing.
 namespace vein
 
 @derive(Copy, Eq, Show)
@@ -27,6 +27,9 @@ pub struct State {
     pub latched: bool = false
     pub retrying: bool = false
     pub down_ms: u64 = 0
+    pub tap_down: u64 = 0
+    pub tapped: u64 = 0
+    pub keys_error: str = ""
     pub note: str = ""
     pub note_no: u64 = 0
     pub bars: [f32; 13] = [0.0; 13]
@@ -60,6 +63,7 @@ pub struct State {
 }
 
 priv const TAP_MS: u64 = 400
+priv const DOUBLE_MS: u64 = 400
 priv const SHORTEST_MS: u64 = 300
 priv const TICK_MS: i64 = 33
 priv const MIC_WAIT_TICKS: u64 = 90
@@ -69,15 +73,28 @@ priv const SHOWN: u64 = 200
 @derive(Copy, Eq, Show)
 pub enum Act { Nothing, Start, Latch, Finish, Cancel }
 
-/// What a key means now. Hold to talk, or tap to start and tap again to stop.
-pub fn decide(phase: Phase, held: bool, latched: bool, kind: u32, held_ms: u64) -> Act {
+priv fn doubled(trigger: str) -> bool { trigger == "double_tap" || trigger == "double_hold" }
+
+/// What a key means now. `again` is a press soon after a tap.
+pub fn decide(trigger: str, again: bool, phase: Phase, held: bool, latched: bool, kind: u32, held_ms: u64) -> Act {
     if phase == .Working { return .Nothing }
-    if phase != .Recording { return if kind == EV_KEY_DOWN { .Start } else { .Nothing } }
+    if phase != .Recording { return if kind == EV_KEY_DOWN && (again || !doubled(trigger)) { .Start } else { .Nothing } }
     if kind == EV_ESCAPE { return .Cancel }
     if kind == EV_KEY_DOWN && latched { return .Finish }
     if kind == EV_OTHER_KEY && held && !latched { return .Cancel }
-    if kind == EV_KEY_UP && held && !latched { return if held_ms < TAP_MS { .Latch } else { .Finish } }
+    if kind == EV_KEY_UP && held && !latched {
+        if trigger == "tap" || trigger == "double_tap" { return .Latch }
+        return if trigger == "hold_tap" && held_ms < TAP_MS { .Latch } else { .Finish }
+    }
     .Nothing
+}
+
+/// Remembers taps, and says whether this press follows one closely.
+priv fn follows_tap(mut s: State, kind: u32, ms: u64) -> bool {
+    let again = kind == EV_KEY_DOWN && s.tapped > 0 && ms < s.tapped + DOUBLE_MS
+    s.tapped = if kind == EV_KEY_UP && s.tap_down > 0 && ms < s.tap_down + TAP_MS { ms } else { 0 }
+    s.tap_down = if kind == EV_KEY_DOWN && s.phase != .Recording && !again { ms } else { 0 }
+    again
 }
 
 priv fn show_note(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) {
@@ -268,13 +285,14 @@ priv fn on_model_event(mut s: State, kind: u32) needs { Mac, std.sys.Env, std.sy
 
 priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     if kind <= EV_ESCAPE {
+        let again = follows_tap(mut s, kind, ms)
         if s.refused && kind != EV_KEY_DOWN {
             s.refused = false
             if kind == EV_KEY_UP { help(mut s) } else if s.phase == .Note { go_idle(mut s) }
             return
         }
         let held_ms = if ms > s.down_ms { ms - s.down_ms } else { 0 }
-        match decide(s.phase, s.held, s.latched, kind, held_ms) {
+        match decide(s.settings.trigger, again, s.phase, s.held, s.latched, kind, held_ms) {
             .Start => {
                 s.refused = false
                 s.mic = Mac.mic_access()
@@ -358,12 +376,19 @@ priv fn model_index(id: str) -> Option<u64> {
     .None
 }
 
+priv fn set_keys(mut s: State) needs { Mac } {
+    if Mac.shortcut(std.bytes.of_str(s.settings.keys)) { return }
+    s.keys_error = "${s.settings.keys_name} isn't available now. Using right ⌘."
+    let usual = Settings {}
+    let _ = Mac.shortcut(std.bytes.of_str(usual.keys))
+}
+
 /// A button or menu in the window, sent as "name value".
 priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs } {
     let cut = text.find(" ") catch { std.NotFound { .. } => return }
     let name = text[0..cut].clone()
     let value = text[cut + 1..text.len()].clone()
-    if name == "close" { s.open = false; s.query = "" }
+    if name == "close" { s.open = false; s.query = ""; if s.phase != .Recording { s.keys_error = ""; set_keys(mut s) } }
     if name == "page" { show_page(mut s, if value == "settings" { .Settings } else { .History }) }
     if name == "search" { s.query = value.clone(); refresh(mut s) }
     if name == "copy" {
@@ -372,6 +397,25 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
     }
     if name == "access" { Mac.request_access() }
     if name == "mic" { if s.mic == 2 { Mac.ask_mic() } else { Mac.open_mic_settings() } }
+    if (name == "keys_off" || name == "keys_keep" || name == "keys") && s.phase == .Recording { cancel(mut s) }
+    if name == "keys_off" {
+        s.keys_error = ""
+        let _ = Mac.shortcut([])
+    }
+    if name == "keys_keep" { set_keys(mut s) }
+    if name == "keys" {
+        let gap = value.find(" ") catch { std.NotFound { .. } => return }
+        let old = s.settings.clone()
+        s.settings.keys = value[0..gap].clone()
+        s.settings.keys_name = value[gap + 1..value.len()].clone()
+        if !Mac.shortcut(std.bytes.of_str(s.settings.keys)) {
+            s.keys_error = "macOS doesn't allow ${s.settings.keys_name}. Try other keys."
+            s.settings = old
+            set_keys(mut s)
+        }
+        save(mut s)
+    }
+    if name == "trigger" { s.settings.trigger = value.clone(); save(mut s) }
     if name == "look" { s.settings.look = value.clone(); save(mut s) }
     if name == "colour" { s.settings.colour = value.clone(); save(mut s) }
     if name == "pill" { s.settings.pill = value.clone(); save(mut s) }
@@ -444,6 +488,7 @@ pub fn main() -> u8 {
         try std.sys.Fs.make_dir_all(folder())
         s.history = load_history()
         s.settings = load_settings()
+        set_keys(mut s)
         s.can_paste = Mac.access()
         s.mic = Mac.mic_access()
         if s.mic != 1 { open_window(mut s) }

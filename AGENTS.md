@@ -1,6 +1,6 @@
 # Vein
 
-Dictation for macOS: press right Command, speak, and the text is pasted where you are typing. Hold to talk, or tap to start and tap again to stop. Esc cancels.
+Dictation for macOS: press the shortcut (right Command at first), speak, and the text is pasted where you are typing. Hold to talk, or tap to start and tap again to stop. Esc cancels.
 
 - `app/*.blood`: the app, in Blood 0.0.27. It owns all state and decisions. `main.blood` holds the state and the main loop, `clean.blood` the text cleanup, `store.blood` the files, `look.blood` the saved settings, `models.blood` the speech models and their ratings, `pill.blood` the recording pill (a Blood window using Blood's own glass), and `screen.blood` what the main window shows.
 - `app/native/host.m`: what Blood has no library for: shortcut, microphone, paste, menu bar. It loads `bridge/` at run time.
@@ -28,7 +28,7 @@ macOS prepares each new model once per app, which can take a minute. `prepare` i
 
 ## Keys and paste
 
-The shortcut needs no permission: `watch_keys` in `host.m` hears modifier keys only, and Esc is a hotkey that exists while recording. Don't add an event tap or the Accessibility API; the App Store sandbox refuses both.
+The shortcut needs no permission: `watch_keys` in `host.m` hears modifier keys only, a combination such as ⌥Space is a hotkey, and so is Esc while recording. The picker in `Keys.swift` reads keys in its own window. Don't add an event tap or the Accessibility API; the App Store sandbox refuses both.
 
 Pasting needs event posting access. Without it Vein copies the text. On macOS 27.3 that is System & App Protection Override with "Override System Protections".
 

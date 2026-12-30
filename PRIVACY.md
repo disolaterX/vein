@@ -20,7 +20,7 @@ Only when you download a speech model or check for model updates. Those requests
 - Microphone: used only while you dictate.
 - Pasting (optional): lets Vein press ⌘V for you. Vein puts your text on the clipboard, pastes it, and puts back what was there before. Without this permission Vein only copies the text and you paste it.
 
-Vein notices the right ⌘ key, and while you hold it whether another key is pressed too, so that shortcuts such as ⌘C don't start a dictation. It does not record what you type.
+Vein notices the shortcut you chose (right ⌘ at first). If it is made of keys such as ⌘ or fn alone, Vein also checks, while you hold it, whether another key is pressed, so that shortcuts such as ⌘C don't start a dictation. While you choose a new shortcut in Settings, Vein reads the keys you press in its own window. It does not record what you type.
 
 ## Deleting your data
 

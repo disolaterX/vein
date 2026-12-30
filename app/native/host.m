@@ -69,6 +69,10 @@ static Keys keys_held(void) {
     return held;
 }
 
+static NSString *string_from(const uint8_t *p, size_t n) {
+    return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding] ?: @"";
+}
+
 static dispatch_queue_t g_key_queue;
 static dispatch_source_t g_watch;
 static Keys g_before;
@@ -79,7 +83,26 @@ static void stop_watching(void) {
     g_watch = nil;
 }
 
-/// Looks for another key while right ⌘ is down. Runs on `g_key_queue`, so a busy main thread can't hide a quick ⌘C.
+/// The keys that can be a shortcut on their own, by their bit in an event's flags.
+static const struct { uint32_t bit; CGKeyCode code; } MODIFIERS[] = {
+    {NX_DEVICELCTLKEYMASK, kVK_Control}, {NX_DEVICERCTLKEYMASK, kVK_RightControl}, {NX_DEVICELSHIFTKEYMASK, kVK_Shift},
+    {NX_DEVICERSHIFTKEYMASK, kVK_RightShift}, {NX_DEVICELCMDKEYMASK, kVK_Command}, {NX_DEVICERCMDKEYMASK, kVK_RightCommand},
+    {NX_DEVICELALTKEYMASK, kVK_Option}, {NX_DEVICERALTKEYMASK, kVK_RightOption}, {NX_SECONDARYFNMASK, kVK_Function},
+};
+enum { MODIFIER_COUNT = sizeof MODIFIERS / sizeof *MODIFIERS };
+
+static uint32_t g_wanted;
+static bool g_down;
+static EventHotKeyRef g_hotkey;
+static UInt32 g_hotkey_mods;
+
+static bool wanted_held(void) {
+    for (int i = 0; i < MODIFIER_COUNT; i++)
+        if ((g_wanted & MODIFIERS[i].bit) && !CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, MODIFIERS[i].code)) return false;
+    return true;
+}
+
+/// Looks for another key while the shortcut is down. Runs on `g_key_queue`, so a busy main thread can't hide a quick ⌘C.
 static void watch_others(void) {
     g_before = g_late ? 0 : keys_held();
     g_held = false;
@@ -87,7 +110,7 @@ static void watch_others(void) {
     dispatch_source_set_timer(g_watch, DISPATCH_TIME_NOW, 15 * NSEC_PER_MSEC, NSEC_PER_MSEC);
     dispatch_source_set_event_handler(g_watch, ^{
         if (!g_watch) return;
-        bool now = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
+        bool now = wanted_held();
         if (g_held && !now) { stop_watching(); return; }
         if (now) g_held = true;
         if (!(keys_held() & ~g_before)) return;
@@ -98,35 +121,62 @@ static void watch_others(void) {
 }
 
 static void on_modifier(NSEvent *event) {
-    static bool right_down;
-    if (event.keyCode != kVK_RightCommand) {
-        if (right_down) post(EV_OTHER_KEY);
-        return;
+    uint32_t down = 0, changed = 0;
+    for (int i = 0; i < MODIFIER_COUNT; i++) {
+        down |= (uint32_t)event.modifierFlags & MODIFIERS[i].bit;
+        if (event.keyCode == MODIFIERS[i].code) changed = MODIFIERS[i].bit;
     }
-    bool down = (event.modifierFlags & NX_DEVICERCMDKEYMASK) != 0;
-    if (!down && !right_down) return;
-    right_down = down;
+    if (!g_wanted) return;
+    bool all = (down & g_wanted) == g_wanted, ours = changed & g_wanted;
+    if (g_down && all && !ours) { post(EV_OTHER_KEY); return; }
+    if (all ? !ours || (down & ~g_wanted) : !g_down) return;
+    g_down = all;
     uint64_t ms = event.timestamp > 0 ? (uint64_t)(event.timestamp * 1000) : now_ms();
     dispatch_sync(g_key_queue, ^{
         stop_watching();
-        if (!down && g_late && !g_held) post(EV_OTHER_KEY);
-        post_at(down ? EV_KEY_DOWN : EV_KEY_UP, ms);
-        if (!down) return;
+        if (!all && g_late && !g_held) post(EV_OTHER_KEY);
+        post_at(all ? EV_KEY_DOWN : EV_KEY_UP, ms);
+        if (!all) return;
         g_late = now_ms() > ms + 50;
         watch_others();
     });
 }
 
-static OSStatus on_escape(EventHandlerCallRef next, EventRef event, void *ctx) {
-    post(EV_ESCAPE);
+enum { HOTKEY_ESCAPE = 1, HOTKEY_SHORTCUT };
+
+static OSStatus on_hotkey(EventHandlerCallRef next, EventRef event, void *ctx) {
+    EventHotKeyID key = {0};
+    GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key);
+    bool down = GetEventKind(event) == kEventHotKeyPressed;
+    if (key.id == HOTKEY_ESCAPE) { if (down) post(EV_ESCAPE); }
+    else {
+        g_down = down;
+        post_at(down ? EV_KEY_DOWN : EV_KEY_UP, (uint64_t)(GetEventTime(event) * 1000));
+    }
     return noErr;
+}
+
+/// "m:16" is modifier keys alone, "k:49:2048" is a key with modifiers, and "" is no shortcut.
+bool vein_shortcut(const uint8_t *text, size_t n) {
+    NSArray<NSString *> *parts = [string_from(text, n) componentsSeparatedByString:@":"];
+    if (g_hotkey) UnregisterEventHotKey(g_hotkey);
+    g_hotkey = NULL;
+    g_hotkey_mods = 0;
+    if (g_down) post(EV_OTHER_KEY);
+    g_down = false;
+    uint32_t wanted = [parts[0] isEqual:@"m"] && parts.count == 2 ? (uint32_t)parts[1].intValue : 0;
+    dispatch_sync(g_key_queue, ^{ stop_watching(); g_wanted = wanted; });
+    if (![parts[0] isEqual:@"k"] || parts.count != 3) return wanted || !n;
+    if (parts[1].intValue != kVK_Escape) g_hotkey_mods = (UInt32)parts[2].intValue;
+    return RegisterEventHotKey((UInt32)parts[1].intValue, (UInt32)parts[2].intValue, (EventHotKeyID){'vein', HOTKEY_SHORTCUT},
+        GetEventDispatcherTarget(), 0, &g_hotkey) == noErr;
 }
 
 static void watch_keys(void) {
     [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^(NSEvent *event) { on_modifier(event); }];
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *event) { on_modifier(event); return event; }];
-    EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
-    InstallEventHandler(GetEventDispatcherTarget(), on_escape, 1, &pressed, NULL, NULL);
+    EventTypeSpec kinds[] = {{kEventClassKeyboard, kEventHotKeyPressed}, {kEventClassKeyboard, kEventHotKeyReleased}};
+    InstallEventHandler(GetEventDispatcherTarget(), on_hotkey, 2, kinds, NULL, NULL);
 }
 
 #pragma mark - Microphone
@@ -229,10 +279,15 @@ void vein_record(void) {
 uint64_t vein_first_sample_ms(void) { return atomic_load(&g_first_sample_ms); }
 bool vein_mic_shut(void) { return lid_closed() && !best_mic(); }
 float vein_level(void) { return atomic_load(&g_level); }
+/// Esc alone, and Esc with the shortcut's own ⌘ ⌥ ⌃ ⇧, which are down while it is held.
 void vein_swallow_escape(bool on) {
-    static EventHotKeyRef key;
-    if (on && !key) RegisterEventHotKey(kVK_Escape, 0, (EventHotKeyID){'vein', 1}, GetEventDispatcherTarget(), 0, &key);
-    if (!on && key) { UnregisterEventHotKey(key); key = NULL; }
+    static EventHotKeyRef keys[2];
+    for (int i = 0; i < 2; i++) {
+        UInt32 mods = i ? g_hotkey_mods : 0;
+        if (on && !keys[i] && (mods || !i))
+            RegisterEventHotKey(kVK_Escape, mods, (EventHotKeyID){'vein', HOTKEY_ESCAPE}, GetEventDispatcherTarget(), 0, &keys[i]);
+        if (!on && keys[i]) { UnregisterEventHotKey(keys[i]); keys[i] = NULL; }
+    }
 }
 
 static NSData *take_audio(void) {
@@ -260,10 +315,6 @@ static void *speech_symbol(const char *name) {
         g_speech = dlopen(path.fileSystemRepresentation, RTLD_NOW);
     });
     return g_speech ? dlsym(g_speech, name) : NULL;
-}
-
-static NSString *string_from(const uint8_t *p, size_t n) {
-    return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding] ?: @"";
 }
 
 static void keep_error(const char *symbol) {
