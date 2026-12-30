@@ -728,7 +728,7 @@ void vein_screen(float *x, float *y, float *w, float *h) {
 }
 
 void vein_sound(uint32_t which) {
-    NSSound *sound = [NSSound soundNamed:which == 0 ? @"Tink" : which == 1 ? @"Pop" : @"Basso"];
+    NSSound *sound = [NSSound soundNamed:which == 0 ? @"start" : which == 1 ? @"stop" : @"fail"];
     sound.volume = 0.25;
     [sound stop];
     [sound play];

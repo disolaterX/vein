@@ -19,6 +19,7 @@ for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cp -f "vendor/to
 cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
 cp -f bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/*.md "$APP/Contents/Resources/"
 cp -Rf bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/KokoroANE-v3 "$APP/Contents/Resources/KokoroANE-v3-licences"
+cp -f sounds/*.wav "$APP/Contents/Resources/"
 [ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<P
@@ -30,7 +31,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleIdentifier</key><string>com.disolaterx.vein</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Vein</string>
-<key>CFBundleShortVersionString</key><string>${VERSION:-1.0}</string>
+<key>CFBundleShortVersionString</key><string>${VERSION:-0.0.2}</string>
 <key>CFBundleVersion</key><string>${BUILD:-1}</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
