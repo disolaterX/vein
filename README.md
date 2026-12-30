@@ -66,8 +66,6 @@ The app is written in [Blood](https://github.com/anomalyco/blood): state, decisi
 - [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0). `bridge/Sources/CTinyASR/include/tinyasr.h` comes from it.
 - Models are downloaded from Hugging Face under their own licences: CC BY 4.0, and Apache 2.0 for TinyASR.
 
-Not related to [AidenGeunGeun/Vein](https://github.com/AidenGeunGeun/Vein), a transcriber for recordings that is also written in Blood.
-
 ## Licence
 
 [MIT](LICENSE)
