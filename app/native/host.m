@@ -72,6 +72,7 @@ static Keys keys_held(void) {
 static dispatch_queue_t g_key_queue;
 static dispatch_source_t g_watch;
 static Keys g_before;
+static bool g_late, g_held;
 
 static void stop_watching(void) {
     if (g_watch) dispatch_source_cancel(g_watch);
@@ -79,16 +80,16 @@ static void stop_watching(void) {
 }
 
 /// Looks for another key while right ⌘ is down. Runs on `g_key_queue`, so a busy main thread can't hide a quick ⌘C.
-static void watch_others(bool late) {
-    g_before = late ? 0 : keys_held();
+static void watch_others(void) {
+    g_before = g_late ? 0 : keys_held();
+    g_held = false;
     g_watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_key_queue);
     dispatch_source_set_timer(g_watch, DISPATCH_TIME_NOW, 15 * NSEC_PER_MSEC, NSEC_PER_MSEC);
-    __block bool held = false;
     dispatch_source_set_event_handler(g_watch, ^{
         if (!g_watch) return;
-        bool was = held;
-        held = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
-        if (was && !held) { stop_watching(); return; }
+        bool was = g_held;
+        g_held = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
+        if (was && !g_held) { stop_watching(); return; }
         if (!(keys_held() & ~g_before)) return;
         post(EV_OTHER_KEY);
         stop_watching();
@@ -105,11 +106,14 @@ static void on_modifier(NSEvent *event) {
     bool down = (event.modifierFlags & NX_DEVICERCMDKEYMASK) != 0;
     if (!down && !right_down) return;
     right_down = down;
-    uint64_t ms = (uint64_t)(event.timestamp * 1000);
+    uint64_t ms = event.timestamp > 0 ? (uint64_t)(event.timestamp * 1000) : now_ms();
     dispatch_sync(g_key_queue, ^{
         stop_watching();
+        if (!down && g_late && !g_held) post(EV_OTHER_KEY);
         post_at(down ? EV_KEY_DOWN : EV_KEY_UP, ms);
-        if (down) watch_others(now_ms() > ms + 50);
+        if (!down) return;
+        g_late = now_ms() > ms + 50;
+        watch_others();
     });
 }
 
