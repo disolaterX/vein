@@ -154,7 +154,7 @@ h1 i { font-style: normal; display: inline-block; }
 .said span { animation: arrive .5s var(--ease) backwards; animation-delay: calc(var(--i) * 16ms); }
 @keyframes arrive { from { opacity: 0; transform: translateX(-14px); } }
 .note { position: absolute; left: var(--side); bottom: 1.6rem; max-width: 24rem; width: 30%; font-size: 1rem; transition: opacity .2s; }
-.stage:has(.down) .note { opacity: 0; }
+body:has(.pill.on) .note { opacity: 0; }
 
 .pill {
   position: fixed;

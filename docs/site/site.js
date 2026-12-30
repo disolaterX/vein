@@ -122,7 +122,7 @@ function finish() {
   if (byHand) play('stop')
   const words = passages[turn++ % passages.length].split(' ').slice(0, Math.max(3, Math.round(secs * 2.8)))
   said.replaceChildren(...words.map((w, i) => {
-    const s = make('span', { textContent: w })
+    const s = make('span', { textContent: w + ' ' })
     s.style.setProperty('--i', i)
     return s
   }))
