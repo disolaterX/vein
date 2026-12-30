@@ -27,7 +27,7 @@ Vein notices the shortcut you chose (right ⌘ at first). If it is made of keys 
 Delete Vein's folder. In Finder choose Go › Go to Folder and enter:
 
 - App Store version: `~/Library/Containers/com.disolaterx.vein`
-- Version built from this repository: `~/Library/Application Support/Vein`, and `~/Library/Application Support/FluidAudio` for downloaded models
+- Version downloaded from GitHub or built from this repository: `~/Library/Application Support/Vein`, and `~/Library/Application Support/FluidAudio` for downloaded models
 
 ## Contact
 

@@ -14,7 +14,7 @@ Private dictation for the Mac. Speech is turned into text on your Mac and never 
 
 **[Download Vein](https://github.com/disolaterX/vein/releases/latest)**, open the zip and drag Vein to Applications. It is signed and checked by Apple. You need a Mac with Apple silicon and macOS 26 or later.
 
-On first start Vein asks for the microphone. It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
+On first start Vein asks for the microphone, and you download a speech model in Settings (38 to 632 MB). It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
 
 ## What it does
 
