@@ -2,6 +2,8 @@
 
 **Start a dictation.** Hold right ⌘ and speak, then let go. Or tap it once to start and once to stop. Esc cancels.
 
+**Change the shortcut.** In Settings, under Shortcut, click the keys and press the new ones. "Start by" chooses between holding, tapping and double tapping. Letters and numbers need ⌘, ⌥ or ⌃ with them. If nothing happens, another app may use the same keys, so try others.
+
 **Nothing happens.** Open Vein from the menu bar, choose Settings and check that a speech model is in use. Then check System Settings › Privacy & Security › Microphone.
 
 **The text isn't pasted.** Press ⌘V: Vein has copied it. To have Vein paste for you, choose "Allow paste…" in its menu and follow the steps.

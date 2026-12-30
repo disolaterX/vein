@@ -13,6 +13,7 @@ pub extern service Mac {
     fn mic_shut() -> bool = "vein_mic_shut"
     fn first_sample_ms() -> u64 = "vein_first_sample_ms"
     fn level() -> f32 = "vein_level"
+    fn shortcut(keys: [u8]) -> bool = "vein_shortcut"
     fn swallow_escape(on: bool) = "vein_swallow_escape"
     fn discard() = "vein_discard"
     fn warm() = "vein_warm"

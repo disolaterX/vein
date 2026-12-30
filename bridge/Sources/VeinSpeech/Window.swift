@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What the Vein window shows. The Blood app sends it whole after every change.
 struct Screen: Decodable, Equatable {
-    struct Settings: Decodable, Equatable { var look, colour, pill, size, model, folder, language, accent: String }
+    struct Settings: Decodable, Equatable { var look, colour, pill, size, model, folder, language, accent, keys, keys_name, trigger: String }
     struct Choice: Decodable, Equatable, Identifiable { let id, label: String }
     struct Colour: Decodable, Equatable, Identifiable { let id: String; let rgb: Int }
     struct Model: Decodable, Equatable, Identifiable {
@@ -15,7 +15,8 @@ struct Screen: Decodable, Equatable {
 
     var page: String
     var settings: Settings
-    let looks, pills, sizes, languages, accents: [Choice]
+    let triggers, looks, pills, sizes, languages, accents: [Choice]
+    let how_to, keys_error: String
     let colours: [Colour]
     let models: [Model]
     let busy, loading, checking: Bool
@@ -203,7 +204,7 @@ struct HistoryView: View {
             .padding(.horizontal, 16).padding(.top, 10)
             List {
                 if screen.said.isEmpty {
-                    Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.")
+                    Text(query.isEmpty ? screen.how_to : "Nothing matches.")
                         .foregroundStyle(soft).listRowSeparator(.hidden)
                 }
                 ForEach(screen.said) { SaidView(said: $0) }
@@ -268,6 +269,17 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                LabeledContent("Keys") { KeysButton(name: screen.settings.keys_name) }
+                choice("Start by", "trigger", screen.settings.trigger, screen.triggers)
+                if !screen.keys_error.isEmpty { Label(screen.keys_error, systemImage: "exclamationmark.triangle") }
+            } header: {
+                Text("Shortcut")
+            } footer: {
+                Text(screen.how_to + (screen.settings.keys_name.contains("fn")
+                    ? " If fn also opens something else, set “Press 🌐 key to” to Do Nothing in Keyboard settings." : "")).foregroundStyle(soft)
+            }
+            .listRowBackground(Card())
             Section {
                 choice("Appearance", "look", screen.settings.look, screen.looks).pickerStyle(.segmented)
                 LabeledContent("Colour") {
