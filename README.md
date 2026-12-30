@@ -6,6 +6,8 @@
 **Press right ⌘, speak, and the text appears where you're typing.**
 
 Private dictation for the Mac. Speech is turned into text on your Mac and never uploaded.
+
+**[See it in action](https://disolaterx.github.io/vein/)** · [Download](https://github.com/disolaterX/vein/releases/latest/download/Vein.zip)
 </div>
 
 <p align="center"><img src="docs/settings.png" width="420" alt="Settings in dark mode"> <img src="docs/history.png" width="420" alt="History in dark mode"></p>

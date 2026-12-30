@@ -7,6 +7,7 @@ Dictation for macOS: press the shortcut (right Command at first), speak, and the
 - `bridge/`: Swift library. It downloads, updates, deletes and runs the speech models, using FluidAudio for the Parakeet family and TinyASR for Telegram's. `Window.swift` draws the History and Settings window with macOS controls, because Blood has no native or glass buttons.
 - The window holds no state of its own: after every change Blood sends it `Screen` as JSON (`vein_window`), and its buttons send back "name value" (`EV_ACTION`, `on_action`). Fields in `screen.blood` and `Window.swift` must match, and so must model ids in `models.blood` and `Models.swift`.
 - `sounds/`: the start, stop and error sounds, made by `sounds/make.py`.
+- `docs/`: the website, https://disolaterx.github.io/vein/, plain HTML, CSS and JavaScript. GitHub Pages serves it from `main`. Its accent scores are a copy of `accents()` in `models.blood`. Its download button needs a `Vein.zip` in every GitHub release.
 - `tools/accents.md`: how the accent scores in `models.blood` were measured.
 - `tools/import-voiceink.py`: one-time copy of history and dictionary from VoiceInk. It refuses to run once Vein has data.
 
