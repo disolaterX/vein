@@ -184,7 +184,7 @@ struct SetupView: View {
     }
 
     private func action(_ title: String, _ name: String) -> some View {
-        Button(title) { tell(name) }
+        Button { tell(name) } label: { Text(title).foregroundStyle(Color.white) }
             .buttonStyle(.glassProminent).buttonBorderShape(.capsule).tint(Color(rgb: screen.rgb)).padding(.top, 5)
     }
 }
@@ -194,20 +194,23 @@ struct HistoryView: View {
     @State private var query = ""
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
                 total(screen.today, "words today")
                 total(screen.week, "words in 7 days")
                 total(screen.all, "words in all")
             }
-            .listRowSeparator(.hidden)
-            if screen.said.isEmpty {
-                Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.").foregroundStyle(soft)
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            List {
+                if screen.said.isEmpty {
+                    Text(query.isEmpty ? "Hold the right ⌘ key, speak, then let go." : "Nothing matches.")
+                        .foregroundStyle(soft).listRowSeparator(.hidden)
+                }
+                ForEach(screen.said) { SaidView(said: $0) }
             }
-            ForEach(screen.said) { SaidView(said: $0) }
+            .scrollContentBackground(.hidden)
         }
-        .scrollContentBackground(.hidden)
-        .searchable(text: $query, prompt: "Search your dictations")
+        .searchable(text: $query, prompt: "Search")
         .onChange(of: query) { tell("search", query) }
         .onDisappear { tell("search") }
     }
