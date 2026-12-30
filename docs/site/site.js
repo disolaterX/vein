@@ -163,7 +163,7 @@ addEventListener('blur', () => recording && stop())
 new IntersectionObserver(([e]) => {
   onStage = e.isIntersecting
   if (!onStage && recording) stop()
-}).observe(stage)
+}, { rootMargin: '-80px 0px 0px' }).observe(stage)
 
 setTimeout(() => {
   if (recording || turn || still.matches || !onStage) return
