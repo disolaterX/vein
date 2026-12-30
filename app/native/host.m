@@ -16,7 +16,7 @@ enum {
 
 enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
 
-enum { RATE = 16000, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
+enum { RATE = 16000, SHORTEST = RATE * 3 / 10, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
 
 typedef struct { uint32_t kind; uint32_t pad; uint64_t ms; } Event;
 
@@ -36,10 +36,12 @@ static uint64_t g_use_count;
 
 static uint64_t now_ms(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000; }
 
-static void post(uint32_t kind) {
-    Event e = {kind, 0, now_ms()};
+static void post_at(uint32_t kind, uint64_t ms) {
+    Event e = {kind, 0, ms};
     (void)write(g_pipe[1], &e, sizeof e);
 }
+
+static void post(uint32_t kind) { post_at(kind, now_ms()); }
 
 static NSString *support_dir(void) {
     NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
@@ -67,9 +69,35 @@ static Keys keys_held(void) {
     return held;
 }
 
+static dispatch_queue_t g_key_queue;
+static dispatch_source_t g_watch;
+static Keys g_before;
+
+static void stop_watching(void) {
+    if (g_watch) dispatch_source_cancel(g_watch);
+    g_watch = nil;
+}
+
+/// Looks for another key while right ⌘ is down. Runs on `g_key_queue`, so a busy main thread can't hide a quick ⌘C.
+static void watch_others(bool late) {
+    g_before = late ? 0 : keys_held();
+    g_watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_key_queue);
+    dispatch_source_set_timer(g_watch, DISPATCH_TIME_NOW, 15 * NSEC_PER_MSEC, NSEC_PER_MSEC);
+    __block bool held = false;
+    dispatch_source_set_event_handler(g_watch, ^{
+        if (!g_watch) return;
+        bool was = held;
+        held = CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, kVK_RightCommand);
+        if (was && !held) { stop_watching(); return; }
+        if (!(keys_held() & ~g_before)) return;
+        post(EV_OTHER_KEY);
+        stop_watching();
+    });
+    dispatch_resume(g_watch);
+}
+
 static void on_modifier(NSEvent *event) {
     static bool right_down;
-    static NSTimer *watch;
     if (event.keyCode != kVK_RightCommand) {
         if (right_down) post(EV_OTHER_KEY);
         return;
@@ -77,16 +105,12 @@ static void on_modifier(NSEvent *event) {
     bool down = (event.modifierFlags & NX_DEVICERCMDKEYMASK) != 0;
     if (!down && !right_down) return;
     right_down = down;
-    [watch invalidate];
-    watch = nil;
-    post(down ? EV_KEY_DOWN : EV_KEY_UP);
-    if (!down) return;
-    Keys before = keys_held();
-    watch = [NSTimer scheduledTimerWithTimeInterval:0.015 repeats:YES block:^(NSTimer *timer) {
-        if (!(keys_held() & ~before)) return;
-        post(EV_OTHER_KEY);
-        [timer invalidate];
-    }];
+    uint64_t ms = (uint64_t)(event.timestamp * 1000);
+    dispatch_sync(g_key_queue, ^{
+        stop_watching();
+        post_at(down ? EV_KEY_DOWN : EV_KEY_UP, ms);
+        if (down) watch_others(now_ms() > ms + 50);
+    });
 }
 
 static OSStatus on_escape(EventHandlerCallRef next, EventRef event, void *ctx) {
@@ -193,8 +217,8 @@ void vein_record(void) {
     os_unfair_lock_lock(&g_audio_lock);
     g_audio = [NSMutableData dataWithCapacity:RATE * sizeof(float) * 30];
     g_capturing = true;
-    os_unfair_lock_unlock(&g_audio_lock);
     atomic_store(&g_first_sample_ms, 0);
+    os_unfair_lock_unlock(&g_audio_lock);
     dispatch_async(g_mic_queue, ^{ if (![g_mic open]) post(EV_MIC_LOST); });
 }
 
@@ -284,6 +308,7 @@ void vein_model_start(const uint8_t *id, size_t n) {
 }
 
 static NSData *g_folder_pass;
+static NSString *g_folder_path;
 
 void vein_model_use(const uint8_t *id, size_t n) {
     NSString *name = string_from(id, n);
@@ -297,7 +322,7 @@ void vein_model_use(const uint8_t *id, size_t n) {
         }
         dispatch_async(g_speech_queue, ^{
             adopt();
-            if (g_folder_pass && [name hasPrefix:@"/"]) [NSUserDefaults.standardUserDefaults setObject:g_folder_pass forKey:@"folder"];
+            if ([name isEqualToString:g_folder_path]) [NSUserDefaults.standardUserDefaults setObject:g_folder_pass forKey:@"folder"];
             post(EV_MODEL_READY);
             unload_when_idle();
         });
@@ -364,9 +389,13 @@ void vein_choose_folder(void) {
             if (response != NSModalResponseOK) return;
             NSData *pass = [panel.URL bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope | NSURLBookmarkCreationSecurityScopeAllowOnlyReadAccess
                 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
-            g_folder_pass = pass;
-            set_text(TEXT_FOLDER, panel.URL.path);
-            post(EV_FOLDER);
+            NSString *path = panel.URL.path;
+            dispatch_async(g_speech_queue, ^{
+                g_folder_pass = pass;
+                g_folder_path = path;
+                set_text(TEXT_FOLDER, path);
+                post(EV_FOLDER);
+            });
         }];
     });
 }
@@ -399,8 +428,13 @@ void vein_transcribe(const uint8_t *words, size_t n) {
     NSString *terms = string_from(words, n);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), g_mic_queue, ^{
         NSData *audio = take_audio();
-        [audio writeToFile:last_audio_path() options:NSDataWritingAtomic error:nil];
-        transcribe(audio, terms);
+        if (audio.length < SHORTEST * sizeof(float)) {
+            set_text(TEXT_HEARD, @"");
+            post(EV_TEXT);
+        } else {
+            [audio writeToFile:last_audio_path() options:NSDataWritingAtomic error:nil];
+            transcribe(audio, terms);
+        }
         [g_mic close];
     });
 }
@@ -471,10 +505,31 @@ void vein_copy(const uint8_t *text, size_t n) {
 }
 @end
 
+static VeinText *g_pasting;
+static NSArray<NSPasteboardItem *> *g_saved;
+static NSInteger g_stamp;
+
+/// Puts back what the user had copied, or leaves the text there if nothing took it.
+void vein_paste_done(void) {
+    VeinText *mine = g_pasting;
+    NSArray *saved = g_saved;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    g_pasting = nil;
+    g_saved = nil;
+    if (!mine || board.changeCount != g_stamp) return;
+    [board clearContents];
+    if (mine.taken) {
+        if (saved.count) [board writeObjects:saved];
+    } else {
+        [board setString:mine.text forType:NSPasteboardTypeString];
+        post(EV_NOT_PASTED);
+    }
+}
+
 bool vein_paste(const uint8_t *text, size_t n) {
     if (!access_granted()) { vein_copy(text, n); return false; }
     NSPasteboard *board = NSPasteboard.generalPasteboard;
-    NSArray *saved = copy_items(board);
+    if (!g_pasting || board.changeCount != g_stamp) g_saved = copy_items(board);
     VeinText *mine = [VeinText new];
     mine.text = string_from(text, n);
     NSPasteboardItem *item = [NSPasteboardItem new];
@@ -482,7 +537,8 @@ bool vein_paste(const uint8_t *text, size_t n) {
     [item setString:@"" forType:@"org.nspasteboard.TransientType"];
     [board clearContents];
     [board writeObjects:@[item]];
-    NSInteger stamp = board.changeCount;
+    g_pasting = mine;
+    g_stamp = board.changeCount;
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     for (int down = 1; down >= 0; down--) {
         CGEventRef key = CGEventCreateKeyboardEvent(source, kVK_ANSI_V, down);
@@ -492,14 +548,7 @@ bool vein_paste(const uint8_t *text, size_t n) {
     }
     CFRelease(source);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (board.changeCount != stamp) return;
-        [board clearContents];
-        if (mine.taken) {
-            if (saved.count) [board writeObjects:saved];
-        } else {
-            [board setString:mine.text forType:NSPasteboardTypeString];
-            post(EV_NOT_PASTED);
-        }
+        if (g_pasting == mine) vein_paste_done();
     });
     return true;
 }
@@ -565,6 +614,7 @@ int32_t vein_start(void) {
     fcntl(g_pipe[1], F_SETFL, O_NONBLOCK);
     dispatch_queue_attr_t high = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
     g_mic_queue = dispatch_queue_create("vein.mic", high);
+    g_key_queue = dispatch_queue_create("vein.key", high);
     g_data_queue = dispatch_queue_create("vein.mic.data", high);
     g_speech_queue = dispatch_queue_create("vein.speech", high);
     g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);

@@ -154,7 +154,7 @@ struct SetupView: View {
             card("Let Vein use the microphone") {
                 Text(screen.mic_refused
                     ? "Vein is off in System Settings. Turn it on under Privacy & Security, Microphone."
-                    : "Vein listens only while you hold the right ⌘ key. Your voice stays on this Mac.")
+                    : "Vein listens only while you dictate. Your voice stays on this Mac.")
                 action(screen.mic_refused ? "Open System Settings" : "Continue", "mic")
             }
         } else {
