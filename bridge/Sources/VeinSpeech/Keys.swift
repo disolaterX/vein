@@ -22,6 +22,7 @@ struct KeysButton: View {
         }
         .onDisappear(perform: cancel)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in cancel() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in cancel() }
     }
 
     private var title: String { name.hasPrefix("fn") ? name : name.prefix(1).uppercased() + name.dropFirst() }

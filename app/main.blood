@@ -388,7 +388,7 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
     let cut = text.find(" ") catch { std.NotFound { .. } => return }
     let name = text[0..cut].clone()
     let value = text[cut + 1..text.len()].clone()
-    if name == "close" { s.open = false; s.query = ""; if s.phase != .Recording { set_keys(mut s) } }
+    if name == "close" { s.open = false; s.query = ""; if s.phase != .Recording { s.keys_error = ""; set_keys(mut s) } }
     if name == "page" { show_page(mut s, if value == "settings" { .Settings } else { .History }) }
     if name == "search" { s.query = value.clone(); refresh(mut s) }
     if name == "copy" {

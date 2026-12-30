@@ -149,7 +149,10 @@ static OSStatus on_hotkey(EventHandlerCallRef next, EventRef event, void *ctx) {
     GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof key, NULL, &key);
     bool down = GetEventKind(event) == kEventHotKeyPressed;
     if (key.id == HOTKEY_ESCAPE) { if (down) post(EV_ESCAPE); }
-    else post_at(down ? EV_KEY_DOWN : EV_KEY_UP, (uint64_t)(GetEventTime(event) * 1000));
+    else {
+        g_down = down;
+        post_at(down ? EV_KEY_DOWN : EV_KEY_UP, (uint64_t)(GetEventTime(event) * 1000));
+    }
     return noErr;
 }
 
@@ -159,6 +162,7 @@ bool vein_shortcut(const uint8_t *text, size_t n) {
     if (g_hotkey) UnregisterEventHotKey(g_hotkey);
     g_hotkey = NULL;
     g_hotkey_mods = 0;
+    if (g_down) post(EV_OTHER_KEY);
     g_down = false;
     uint32_t wanted = [parts[0] isEqual:@"m"] && parts.count == 2 ? (uint32_t)parts[1].intValue : 0;
     dispatch_sync(g_key_queue, ^{ stop_watching(); g_wanted = wanted; });
