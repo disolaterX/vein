@@ -34,7 +34,7 @@ Delete Vein's folder. In Finder choose Go › Go to Folder and enter:
 The app and its keyboard never use the internet, and nothing you type or say leaves your iPhone.
 
 - **Your voice** is recorded only while you dictate, held in memory, turned into text on the iPhone and then dropped. It is never saved.
-- **What you type** is not recorded. To suggest and correct words, the keyboard keeps the words you add, words you use that it didn't know, the emoji you use, and averages of where your finger lands on each key. In password fields iOS shows its own keyboard instead.
+- **What you type** is not recorded. To suggest and correct words, the keyboard keeps the words you add, words you use that it didn't know, the emoji you use, and averages of where your finger lands on each key. In password fields iOS shows its own keyboard instead. It also asks iOS for your names and text shortcuts so that it can spell them. Those are held in memory only.
 - **Allow Full Access** is needed because iOS doesn't let a keyboard use the microphone without it. Typing works without it.
 - **The clipboard** is read when you tap Paste on the keyboard, and once when you tap Allow pasting in the app so that iOS shows its setting. If you leave the text field before your words are written, Vein copies them instead, on this iPhone only and for 10 minutes.
 
