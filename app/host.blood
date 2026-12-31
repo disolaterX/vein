@@ -32,6 +32,7 @@ pub extern service Mac {
     fn window(json: [u8], front: bool) = "vein_window"
     fn dark() -> bool = "vein_dark"
     fn screen(mut x: f32, mut y: f32, mut w: f32, mut h: f32) = "vein_screen"
+    fn free_pill() = "vein_free_pill"
     fn model_language(code: [u8]) = "vein_model_language"
     fn model_start(id: [u8]) = "vein_model_start"
     fn model_use(id: [u8]) = "vein_model_use"

@@ -119,6 +119,7 @@ priv fn go_idle(mut s: State) needs { Mac } {
 priv fn place(mut s: State) needs { Mac } {
     let w: f32 = 0.0
     let h: f32 = 0.0
+    Mac.free_pill()
     Mac.screen(mut s.x, mut s.y, mut w, mut h)
     s.x += w / 2.0
     s.y += 18.0
@@ -357,6 +358,7 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     if kind == EV_MENU_QUIT { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
         s.dict = load_dictionary()
+        place(mut s)
         if Mac.retry(std.bytes.of_str(hint_words(s.dict))) {
             s.phase = .Working
             s.retrying = true

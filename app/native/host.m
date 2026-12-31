@@ -4,6 +4,7 @@
 #import <CoreAudio/CoreAudio.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hidsystem/ev_keymap.h>
+#import <QuartzCore/QuartzCore.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
@@ -905,6 +906,17 @@ void vein_screen(float *x, float *y, float *w, float *h) {
     for (NSScreen *s in NSScreen.screens) if (NSPointInRect(NSEvent.mouseLocation, s.frame)) screen = s;
     NSRect f = screen.visibleFrame;
     *x = (float)f.origin.x; *y = (float)f.origin.y; *w = (float)f.size.width; *h = (float)f.size.height;
+}
+
+// When a full-screen Space closes, macOS leaves a hidden window on the desktop only, and setting the same behaviour again does nothing.
+void vein_free_pill(void) {
+    for (NSWindow *w in NSApp.windows) {
+        NSWindowCollectionBehavior all = w.collectionBehavior;
+        if (w.visible || !(all & NSWindowCollectionBehaviorCanJoinAllSpaces) || ![w.title isEqualToString:@"Vein"]) continue;
+        w.collectionBehavior = NSWindowCollectionBehaviorDefault;
+        [CATransaction flush];
+        w.collectionBehavior = all;
+    }
 }
 
 void vein_sound(uint32_t which) {
