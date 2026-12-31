@@ -339,20 +339,25 @@ static bool set_quiet(AudioObjectID device) {
     UInt32 size = sizeof name;
     AudioObjectPropertyAddress address = {kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
     if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &name) || !name) return false;
-    [NSUserDefaults.standardUserDefaults setObject:CFBridgingRelease(name) forKey:@"muted"];
+    NSString *muted = CFBridgingRelease(name);
+    NSArray *others = [NSUserDefaults.standardUserDefaults stringArrayForKey:@"muted"] ?: @[];
+    [NSUserDefaults.standardUserDefaults setObject:[others arrayByAddingObject:muted] forKey:@"muted"];
     if (mute(device, 1)) return true;
-    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+    [NSUserDefaults.standardUserDefaults setObject:others forKey:@"muted"];
     return false;
 }
 
-static void undo_old_mute(void) {
-    CFStringRef name = (__bridge CFStringRef)[NSUserDefaults.standardUserDefaults stringForKey:@"muted"];
-    if (!name) return;
-    AudioObjectID device = kAudioObjectUnknown;
-    UInt32 size = sizeof device;
-    AudioObjectPropertyAddress address = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
-    AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof name, &name, &size, &device);
-    if (device != kAudioObjectUnknown && mute(device, 0)) [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+static void undo_mutes(void) {
+    NSMutableArray *left = [NSMutableArray array];
+    for (NSString *muted in [NSUserDefaults.standardUserDefaults stringArrayForKey:@"muted"]) {
+        CFStringRef name = (__bridge CFStringRef)muted;
+        AudioObjectID device = kAudioObjectUnknown;
+        UInt32 size = sizeof device;
+        AudioObjectPropertyAddress address = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof name, &name, &size, &device);
+        if (device == kAudioObjectUnknown || !mute(device, 0)) [left addObject:muted];
+    }
+    [NSUserDefaults.standardUserDefaults setObject:left.count ? left : nil forKey:@"muted"];
 }
 
 static void press_play(void) {
@@ -391,6 +396,7 @@ static bool hear_others(bool *sound, bool *player) {
 void vein_quiet(void) {
     dispatch_async(g_quiet_queue, ^{
         bool sound = false, player = false;
+        if (!g_muted) undo_mutes();
         if (g_muted || g_paused || !hear_others(&sound, &player) || !sound) return;
         AudioObjectID device = speaker();
         if (!audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput) && set_quiet(device)) g_muted = device;
@@ -401,7 +407,7 @@ void vein_quiet(void) {
 void vein_unquiet(void) {
     dispatch_sync(g_quiet_queue, ^{
         if (g_paused && g_paused == speaker()) press_play();
-        if (g_muted && mute(g_muted, 0)) [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+        if (g_muted) undo_mutes();
         g_paused = g_muted = 0;
     });
 }
@@ -603,6 +609,8 @@ bool vein_retry(const uint8_t *words, size_t n) {
     return true;
 }
 
+@class VeinText;
+static VeinText *g_pasting;
 static NSMutableArray<NSData *> *g_files;
 
 static NSData *read_audio(NSURL *url, NSString **why) {
@@ -613,7 +621,7 @@ static NSData *read_audio(NSURL *url, NSString **why) {
     double seconds = CMTimeGetSeconds(asset.duration);
 #pragma clang diagnostic pop
     *why = @"Can't read sound from that file";
-    if (!tracks.count) return nil;
+    if (!tracks.count || isnan(seconds)) return nil;
     if (seconds > MAX_FILE_SECONDS) { *why = @"That file is over 2 hours"; return nil; }
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
     AVAssetReaderAudioMixOutput *output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:tracks audioSettings:@{
@@ -664,7 +672,10 @@ void vein_transcribe_file(const uint8_t *words, size_t n) {
         audio = g_files.firstObject;
         if (audio) [g_files removeObjectAtIndex:0];
     }
-    transcribe(audio, string_from(words, n));
+    NSString *hints = string_from(words, n);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, g_pasting ? 800 * NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{
+        transcribe(audio, hints);
+    });
 }
 
 size_t vein_text(uint32_t slot, uint8_t *out, size_t cap) {
@@ -726,7 +737,6 @@ void vein_copy(const uint8_t *text, size_t n) {
 }
 @end
 
-static VeinText *g_pasting;
 static NSArray<NSPasteboardItem *> *g_saved;
 static NSInteger g_stamp;
 
@@ -842,7 +852,7 @@ int32_t vein_start(void) {
     g_speech_queue = dispatch_queue_create("vein.speech", high);
     g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);
     g_quiet_queue = dispatch_queue_create("vein.quiet", high);
-    undo_old_mute();
+    undo_mutes();
     g_mic = [VeinMic new];
     g_actions = [NSMutableArray array];
     g_files = [NSMutableArray array];
