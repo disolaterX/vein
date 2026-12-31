@@ -26,6 +26,8 @@ pub struct State {
     pub refused: bool = false
     pub latched: bool = false
     pub retrying: bool = false
+    pub files: Vec<u64> = []
+    pub file_error: str = ""
     pub down_ms: u64 = 0
     pub tap_down: u64 = 0
     pub tapped: u64 = 0
@@ -65,6 +67,8 @@ pub struct State {
 priv const TAP_MS: u64 = 400
 priv const DOUBLE_MS: u64 = 400
 priv const SHORTEST_MS: u64 = 300
+/// Long enough for the start sound, and to tell the shortcut from ⌘C.
+priv const QUIET_TICKS: u64 = 11
 priv const TICK_MS: i64 = 33
 priv const MIC_WAIT_TICKS: u64 = 90
 priv const LID_NOTE: str = "Lid is closed, mic is off"
@@ -109,6 +113,7 @@ priv fn go_idle(mut s: State) needs { Mac } {
     s.held = false
     s.latched = false
     Mac.swallow_escape(false)
+    Mac.unquiet()
 }
 
 priv fn place(mut s: State) needs { Mac } {
@@ -190,7 +195,7 @@ priv fn deliver(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, 
     s.retrying = false
     let text = clean(read_text(TEXT_HEARD), s.dict)
     if text.is_empty() {
-        show_note(mut s, if Mac.mic_shut() { LID_NOTE } else { "Didn't hear anything" }, mut cmds)
+        show_note(mut s, if !retried && Mac.mic_shut() { LID_NOTE } else { "Didn't hear anything" }, mut cmds)
         return
     }
     let entry = Entry { at: now_s(), secs, text: text.clone() }
@@ -325,9 +330,10 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     if kind == EV_TEXT { deliver(mut s, mut cmds) }
     if kind == EV_NOT_PASTED && s.phase == .Idle { show_note(mut s, "Copied, press ⌘V", mut cmds) }
     if kind == EV_FAILED {
+        let again = s.retrying
         s.retrying = false
         Mac.sound(FAIL_SOUND)
-        show_note(mut s, "Failed. Use Retry in the menu", mut cmds)
+        show_note(mut s, if again { "Couldn't turn it into text" } else { "Failed. Use Retry in the menu" }, mut cmds)
     }
     if kind == EV_MIC_LOST && s.phase == .Recording {
         if Mac.first_sample_ms() == 0 {
@@ -344,8 +350,11 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
         let _ = try create_dictionary()
         Mac.open_path(std.bytes.of_str(dictionary_path()))
     }
+    if kind == EV_MENU_FILE { if s.no_model { open_window(mut s); show_page(mut s, .Settings) } else { Mac.choose_file() } }
+    if kind == EV_FILE { s.files.push(ms) }
+    if kind == EV_FILE_FAILED { s.file_error = read_text(TEXT_FILE_ERROR) }
     if kind == EV_MENU_ACCESS { Mac.request_access() }
-    if kind == EV_MENU_QUIT { Mac.paste_done(); cmds.quit() }
+    if kind == EV_MENU_QUIT { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
         s.dict = load_dictionary()
         if Mac.retry(std.bytes.of_str(hint_words(s.dict))) {
@@ -360,6 +369,7 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
 priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
     if s.phase != .Recording { return }
     s.ticks += 1
+    if s.ticks == QUIET_TICKS && s.settings.quiet { Mac.quiet() }
     let loud = std.f32.sqrt(Mac.level() * 9.0)
     s.bar_at = (s.bar_at + 1) % BARS
     s.bars[s.bar_at] = std.num.min(loud, 1.0)
@@ -416,6 +426,7 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
         save(mut s)
     }
     if name == "trigger" { s.settings.trigger = value.clone(); save(mut s) }
+    if name == "quiet" { s.settings.quiet = value == "on"; save(mut s) }
     if name == "look" { s.settings.look = value.clone(); save(mut s) }
     if name == "colour" { s.settings.colour = value.clone(); save(mut s) }
     if name == "pill" { s.settings.pill = value.clone(); save(mut s) }
@@ -444,6 +455,15 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
     }
 }
 
+priv fn start_file(mut s: State) needs { Mac, std.sys.Env, std.sys.Fs } {
+    s.ticks = (s.files.remove(0) ?? 0) / TICK_MS.to_u64()
+    s.dict = load_dictionary()
+    place(mut s)
+    s.phase = .Working
+    s.retrying = true
+    Mac.transcribe_file(std.bytes.of_str(hint_words(s.dict)))
+}
+
 priv fn publish(mut s: State) needs { Mac } {
     if s.open { Mac.window(std.bytes.of_str(screen_json(s)), s.front) }
     s.front = false
@@ -463,7 +483,14 @@ priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac,
         .HideNote(no) => if s.phase == .Note && s.note_no == no { go_idle(mut s) }
         .Recheck => { s.can_paste = Mac.access(); s.mic = Mac.mic_access() }
         .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
-        .Quit => { Mac.paste_done(); cmds.quit() }
+        .Quit => { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
+    }
+    if s.phase == .Idle && !s.file_error.is_empty() {
+        place(mut s)
+        show_note(mut s, s.file_error.clone(), mut cmds)
+        s.file_error = ""
+    } else if s.phase == .Idle && s.files.len() > 0 && !s.no_model {
+        start_file(mut s)
     }
     publish(mut s)
 }

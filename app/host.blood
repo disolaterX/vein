@@ -16,9 +16,13 @@ pub extern service Mac {
     fn shortcut(keys: [u8]) -> bool = "vein_shortcut"
     fn swallow_escape(on: bool) = "vein_swallow_escape"
     fn discard() = "vein_discard"
+    fn quiet() = "vein_quiet"
+    fn unquiet() = "vein_unquiet"
     fn warm() = "vein_warm"
     fn transcribe(words: [u8]) = "vein_transcribe"
     fn retry(words: [u8]) -> bool = "vein_retry"
+    fn choose_file() = "vein_choose_file"
+    fn transcribe_file(words: [u8]) = "vein_transcribe_file"
     fn text(slot: u32, mut out: [u8]) -> u64 = "vein_text"
     fn copy(text: [u8]) = "vein_copy"
     fn paste(text: [u8]) -> bool = "vein_paste"
@@ -65,11 +69,15 @@ pub const EV_CHECKED: u32 = 21
 pub const EV_CHECK_FAILED: u32 = 22
 pub const EV_ACTION: u32 = 23
 pub const EV_NOT_PASTED: u32 = 24
+pub const EV_MENU_FILE: u32 = 25
+pub const EV_FILE: u32 = 26
+pub const EV_FILE_FAILED: u32 = 27
 
 pub const TEXT_HEARD: u32 = 0
 pub const TEXT_FOLDER: u32 = 1
 pub const TEXT_MODEL_ERROR: u32 = 2
 pub const TEXT_ACTION: u32 = 3
+pub const TEXT_FILE_ERROR: u32 = 4
 
 pub const START_SOUND: u32 = 0
 pub const STOP_SOUND: u32 = 1
@@ -78,6 +86,9 @@ pub const FAIL_SOUND: u32 = 2
 pub fn read_text(slot: u32) -> str needs { Mac } {
     let buf: Vec<u8> = Vec.filled(262144, 0)
     let n = Mac.text(slot, mut buf)
-    if n > buf.len() { return "" }
+    if n > buf.len() {
+        buf = Vec.filled(n, 0)
+        let _ = Mac.text(slot, mut buf)
+    }
     std.text.from_utf8_slice(buf[0..n]) catch { std.Malformed { .. } => "" }
 }

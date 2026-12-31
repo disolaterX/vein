@@ -1,8 +1,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <CoreAudio/CoreAudio.h>
 #import <IOKit/IOKitLib.h>
+#import <IOKit/hidsystem/ev_keymap.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <os/lock.h>
@@ -11,12 +14,12 @@
 enum {
     EV_KEY_DOWN = 1, EV_KEY_UP, EV_OTHER_KEY, EV_ESCAPE, EV_TEXT, EV_FAILED, EV_MIC_LOST,
     EV_MENU_HISTORY, EV_MENU_DICTIONARY, EV_MENU_RETRY, EV_MENU_QUIT, EV_MENU_ACCESS,
-    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED,
+    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED, EV_MENU_FILE, EV_FILE, EV_FILE_FAILED,
 };
 
-enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
+enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_FILE_ERROR, TEXT_COUNT };
 
-enum { RATE = 16000, SHORTEST = RATE * 3 / 10, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
+enum { RATE = 16000, SHORTEST = RATE * 3 / 10, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120, MAX_FILE_SECONDS = 2 * 60 * 60 };
 
 typedef struct { uint32_t kind; uint32_t pad; uint64_t ms; } Event;
 
@@ -304,6 +307,111 @@ void vein_discard(void) {
     dispatch_async(g_mic_queue, ^{ [g_mic close]; });
 }
 
+#pragma mark - Other sound
+
+/// Apps that stop and start with the Play key. Pressing it for any other app can open Music.
+static NSString *const PLAYERS[] = {
+    @"com.apple.WebKit.", @"com.google.Chrome", @"company.thebrowser.", @"org.mozilla.", @"com.microsoft.edgemac", @"com.brave.Browser",
+    @"com.operasoftware.", @"com.vivaldi.", @"com.apple.Music", @"com.apple.podcasts", @"com.apple.TV", @"com.apple.QuickTimePlayerX",
+    @"com.spotify.client", @"com.tidal.", @"com.amazon.music", @"org.videolan.vlc", @"com.colliderli.iina", @"tv.plex.",
+};
+
+static dispatch_queue_t g_quiet_queue;
+static AudioObjectID g_muted, g_paused;
+
+static UInt32 audio_value(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
+    AudioObjectPropertyAddress address = {selector, scope, kAudioObjectPropertyElementMain};
+    UInt32 value = 0, size = sizeof value;
+    return AudioObjectGetPropertyData(object, &address, 0, NULL, &size, &value) ? 0 : value;
+}
+
+static AudioObjectID speaker(void) {
+    return audio_value(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal);
+}
+
+static bool mute(AudioObjectID device, UInt32 on) {
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+    return !AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof on, &on);
+}
+
+static bool set_quiet(AudioObjectID device) {
+    CFStringRef name = NULL;
+    UInt32 size = sizeof name;
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &name) || !name) return false;
+    NSString *muted = CFBridgingRelease(name);
+    NSArray *others = [NSUserDefaults.standardUserDefaults stringArrayForKey:@"muted"] ?: @[];
+    [NSUserDefaults.standardUserDefaults setObject:[others arrayByAddingObject:muted] forKey:@"muted"];
+    if (mute(device, 1)) return true;
+    [NSUserDefaults.standardUserDefaults setObject:others forKey:@"muted"];
+    return false;
+}
+
+static void undo_mutes(void) {
+    NSMutableArray *left = [NSMutableArray array];
+    for (NSString *muted in [NSUserDefaults.standardUserDefaults stringArrayForKey:@"muted"]) {
+        CFStringRef name = (__bridge CFStringRef)muted;
+        AudioObjectID device = kAudioObjectUnknown;
+        UInt32 size = sizeof device;
+        AudioObjectPropertyAddress address = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof name, &name, &size, &device);
+        if (device == kAudioObjectUnknown || !mute(device, 0)) [left addObject:muted];
+    }
+    [NSUserDefaults.standardUserDefaults setObject:left.count ? left : nil forKey:@"muted"];
+}
+
+static void press_play(void) {
+    for (int state = NX_KEYDOWN; state <= NX_KEYUP; state++) {
+        NSEvent *key = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:state << 8 timestamp:0
+            windowNumber:0 context:nil subtype:NX_SUBTYPE_AUX_CONTROL_BUTTONS data1:NX_KEYTYPE_PLAY << 16 | state << 8 data2:-1];
+        CGEventPost(kCGHIDEventTap, key.CGEvent);
+    }
+}
+
+/// What other apps are doing: `sound` if any plays, `player` if one of them is in `PLAYERS`. False during a call.
+static bool hear_others(bool *sound, bool *player) {
+    AudioObjectPropertyAddress address = {kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size)) return false;
+    NSMutableData *list = [NSMutableData dataWithLength:size];
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, list.mutableBytes)) return false;
+    const AudioObjectID *apps = list.bytes;
+    for (UInt32 i = 0; i < size / sizeof *apps; i++) {
+        if (!audio_value(apps[i], kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal)) continue;
+        if ((pid_t)audio_value(apps[i], kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal) == getpid()) continue;
+        if (audio_value(apps[i], kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal)) return false;
+        *sound = true;
+        CFStringRef name = NULL;
+        UInt32 name_size = sizeof name;
+        address.mSelector = kAudioProcessPropertyBundleID;
+        if (AudioObjectGetPropertyData(apps[i], &address, 0, NULL, &name_size, &name) || !name) continue;
+        NSString *bundle = CFBridgingRelease(name);
+        for (size_t p = 0; p < sizeof PLAYERS / sizeof *PLAYERS; p++) if ([bundle hasPrefix:PLAYERS[p]]) *player = true;
+    }
+    return true;
+}
+
+/// An app counts as playing for some ten seconds after it was paused, so the key can start it instead.
+/// The mute hides that, and the second press pauses it again.
+void vein_quiet(void) {
+    dispatch_async(g_quiet_queue, ^{
+        bool sound = false, player = false;
+        if (!g_muted) undo_mutes();
+        if (g_muted || g_paused || !hear_others(&sound, &player) || !sound) return;
+        AudioObjectID device = speaker();
+        if (!audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput) && set_quiet(device)) g_muted = device;
+        if (player && access_granted()) { press_play(); g_paused = device; }
+    });
+}
+
+void vein_unquiet(void) {
+    dispatch_sync(g_quiet_queue, ^{
+        if (g_paused && g_paused == speaker()) press_play();
+        if (g_muted) undo_mutes();
+        g_paused = g_muted = 0;
+    });
+}
+
 #pragma mark - Speech
 
 static void *g_speech;
@@ -501,6 +609,75 @@ bool vein_retry(const uint8_t *words, size_t n) {
     return true;
 }
 
+@class VeinText;
+static VeinText *g_pasting;
+static NSMutableArray<NSData *> *g_files;
+
+static NSData *read_audio(NSURL *url, NSString **why) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    NSArray *tracks = [asset tracksWithMediaType:AVMediaTypeAudio];
+    double seconds = CMTimeGetSeconds(asset.duration);
+#pragma clang diagnostic pop
+    *why = @"Can't read sound from that file";
+    if (!tracks.count || isnan(seconds)) return nil;
+    if (seconds > MAX_FILE_SECONDS) { *why = @"That file is over 2 hours"; return nil; }
+    AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
+    AVAssetReaderAudioMixOutput *output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:tracks audioSettings:@{
+        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
+        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO,
+        AVLinearPCMIsNonInterleaved: @NO,
+    }];
+    if (!reader || ![reader canAddOutput:output]) return nil;
+    [reader addOutput:output];
+    if (![reader startReading]) return nil;
+    NSMutableData *audio = [NSMutableData data];
+    CMSampleBufferRef part;
+    while ((part = [output copyNextSampleBuffer])) {
+        CMBlockBufferRef block = CMSampleBufferGetDataBuffer(part);
+        size_t size = block ? CMBlockBufferGetDataLength(block) : 0, at = audio.length;
+        audio.length += size;
+        if (size) CMBlockBufferCopyDataBytes(block, 0, size, (char *)audio.mutableBytes + at);
+        CFRelease(part);
+    }
+    return reader.status == AVAssetReaderStatusCompleted && audio.length >= SHORTEST * sizeof(float) ? audio : nil;
+}
+
+void vein_choose_file(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.allowedContentTypes = @[UTTypeAudiovisualContent];
+        panel.message = @"Choose a recording or video to turn into text";
+        [NSApp activateIgnoringOtherApps:YES];
+        [panel beginWithCompletionHandler:^(NSModalResponse response) {
+            if (response != NSModalResponseOK) return;
+            NSURL *url = panel.URL;
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                NSString *why = nil;
+                NSData *audio = read_audio(url, &why);
+                if (!audio) { set_text(TEXT_FILE_ERROR, why); post(EV_FILE_FAILED); return; }
+                @synchronized (g_files) {
+                    [g_files addObject:audio];
+                    post_at(EV_FILE, audio.length / sizeof(float) * 1000 / RATE);
+                }
+            });
+        }];
+    });
+}
+
+void vein_transcribe_file(const uint8_t *words, size_t n) {
+    NSData *audio = nil;
+    @synchronized (g_files) {
+        audio = g_files.firstObject;
+        if (audio) [g_files removeObjectAtIndex:0];
+    }
+    NSString *hints = string_from(words, n);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, g_pasting ? 800 * NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{
+        transcribe(audio, hints);
+    });
+}
+
 size_t vein_text(uint32_t slot, uint8_t *out, size_t cap) {
     os_unfair_lock_lock(&g_text_lock);
     if (slot == TEXT_ACTION) {
@@ -560,7 +737,6 @@ void vein_copy(const uint8_t *text, size_t n) {
 }
 @end
 
-static VeinText *g_pasting;
 static NSArray<NSPasteboardItem *> *g_saved;
 static NSInteger g_stamp;
 
@@ -638,6 +814,7 @@ static VeinMenu *g_menu;
     [self add:@"Settings…" event:EV_MENU_SETTINGS];
     [self add:@"Edit dictionary" event:EV_MENU_DICTIONARY];
     [self add:@"Retry last recording" event:EV_MENU_RETRY];
+    [self add:@"Transcribe a file…" event:EV_MENU_FILE];
     [self.item.menu addItem:NSMenuItem.separatorItem];
     self.login = [self.item.menu addItemWithTitle:@"Start at login" action:@selector(toggleLogin) keyEquivalent:@""];
     self.login.target = self;
@@ -674,8 +851,11 @@ int32_t vein_start(void) {
     g_data_queue = dispatch_queue_create("vein.mic.data", high);
     g_speech_queue = dispatch_queue_create("vein.speech", high);
     g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);
+    g_quiet_queue = dispatch_queue_create("vein.quiet", high);
+    undo_mutes();
     g_mic = [VeinMic new];
     g_actions = [NSMutableArray array];
+    g_files = [NSMutableArray array];
     void (*ui)(void (*)(const char *)) = speech_symbol("vein_ui_start");
     if (ui) ui(picked);
     reopen_folder();

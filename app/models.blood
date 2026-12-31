@@ -12,7 +12,7 @@ pub struct Model {
 
 pub fn models() -> Vec<Model> {
     [
-        Model { id: "ultra", name: "Parakeet Ultra", note: "Best choice for most people.", maker: "moondream", mb: 632, ms: 46 }
+        Model { id: "ultra", name: "Parakeet Ultra", note: "An improved Parakeet v3. Best choice for most people.", maker: "moondream", mb: 632, ms: 46 }
         Model { id: "phonon25", name: "Phonon 2.5", note: "Closest to Ultra, at just over half the size.", maker: "Fermion Research", mb: 358, ms: 50 }
         Model { id: "bark", name: "Bark 3.0 Clean", note: "English only. Leaves out fillers and false starts.", maker: "Conway Research", mb: 448, ms: 45 }
         Model { id: "v2", name: "Parakeet v2", note: "English only.", maker: "NVIDIA", mb: 465, ms: 51 }
