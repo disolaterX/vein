@@ -1,6 +1,6 @@
 # Vein privacy policy
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 Vein does not collect or share any personal information. There are no accounts, no ads and no tracking. What it keeps, it keeps on your Mac or iPhone. This page covers Vein for Mac and Vein for iPhone.
 
