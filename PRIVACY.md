@@ -2,9 +2,9 @@
 
 Last updated: 31 December 2026
 
-Vein does not collect or share any personal information. There are no accounts, no ads and no tracking. What it keeps, it keeps on your Mac.
+Vein does not collect or share any personal information. There are no accounts, no ads and no tracking. What it keeps, it keeps on your Mac or iPhone. This page covers Vein for Mac and Vein for iPhone.
 
-## What stays on your Mac
+## Vein for Mac: what stays on your Mac
 
 - Your voice. Speech is turned into text on your Mac. The last recording is kept on your Mac so you can retry it, and the next one replaces it.
 - Your history, dictionary and settings.
@@ -30,6 +30,17 @@ Delete Vein's folder. In Finder choose Go › Go to Folder and enter:
 
 - App Store version: `~/Library/Containers/com.disolaterx.vein`
 - Version downloaded from GitHub or built from this repository: `~/Library/Application Support/Vein`, and `~/Library/Application Support/FluidAudio` for downloaded models
+
+## Vein for iPhone
+
+The app and its keyboard never use the internet, and nothing you type or say leaves your iPhone.
+
+- **Your voice** is recorded only while you dictate, held in memory, turned into text on the iPhone and then dropped. It is never saved.
+- **What you type** is not recorded. To suggest and correct words, the keyboard keeps the words you add, words you use that it didn't know, the emoji you use, and averages of where your finger lands on each key. In password fields iOS shows its own keyboard instead.
+- **Allow Full Access** is needed because iOS doesn't let a keyboard use the microphone without it. Typing works without it.
+- **The clipboard** is read when you tap Paste on the keyboard, and once when you tap Allow pasting in the app so that iOS shows its setting. If you leave the text field before your words are written, Vein copies them instead, on this iPhone only and for 10 minutes.
+
+"Erase learned words" in the app removes the words and the finger averages. Deleting the app removes the rest, though iOS may keep the writing style you chose.
 
 ## Contact
 
