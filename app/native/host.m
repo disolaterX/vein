@@ -5,6 +5,7 @@
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hidsystem/ev_keymap.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <os/lock.h>
@@ -13,12 +14,12 @@
 enum {
     EV_KEY_DOWN = 1, EV_KEY_UP, EV_OTHER_KEY, EV_ESCAPE, EV_TEXT, EV_FAILED, EV_MIC_LOST,
     EV_MENU_HISTORY, EV_MENU_DICTIONARY, EV_MENU_RETRY, EV_MENU_QUIT, EV_MENU_ACCESS,
-    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED,
+    EV_MENU_SETTINGS, EV_MODEL_READY, EV_MODEL_FAILED, EV_DOWNLOADED, EV_DOWNLOAD_FAILED, EV_DOWNLOAD_STOPPED, EV_FOLDER, EV_LOOK, EV_CHECKED, EV_CHECK_FAILED, EV_ACTION, EV_NOT_PASTED, EV_MENU_FILE, EV_FILE, EV_FILE_FAILED,
 };
 
-enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_COUNT };
+enum { TEXT_HEARD, TEXT_FOLDER, TEXT_MODEL_ERROR, TEXT_ACTION, TEXT_FILE_ERROR, TEXT_COUNT };
 
-enum { RATE = 16000, SHORTEST = RATE * 3 / 10, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120 };
+enum { RATE = 16000, SHORTEST = RATE * 3 / 10, MAX_SECONDS = 600, IDLE_UNLOAD_SECONDS = 120, MAX_FILE_SECONDS = 2 * 60 * 60 };
 
 typedef struct { uint32_t kind; uint32_t pad; uint64_t ms; } Event;
 
@@ -586,6 +587,65 @@ bool vein_retry(const uint8_t *words, size_t n) {
     return true;
 }
 
+static NSData *g_file;
+
+static NSData *read_audio(NSURL *url, NSString **why) {
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    double seconds = CMTimeGetSeconds(asset.duration);
+#pragma clang diagnostic pop
+    *why = @"Can't read sound from that file";
+    if (!track) return nil;
+    if (seconds > MAX_FILE_SECONDS) { *why = @"That file is over 2 hours"; return nil; }
+    AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
+    AVAssetReaderTrackOutput *output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
+        AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
+        AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO,
+        AVLinearPCMIsNonInterleaved: @NO,
+    }];
+    if (!reader || ![reader canAddOutput:output]) return nil;
+    [reader addOutput:output];
+    if (![reader startReading]) return nil;
+    NSMutableData *audio = [NSMutableData data];
+    CMSampleBufferRef part;
+    while ((part = [output copyNextSampleBuffer])) {
+        CMBlockBufferRef block = CMSampleBufferGetDataBuffer(part);
+        size_t size = block ? CMBlockBufferGetDataLength(block) : 0, at = audio.length;
+        audio.length += size;
+        if (size) CMBlockBufferCopyDataBytes(block, 0, size, (char *)audio.mutableBytes + at);
+        CFRelease(part);
+    }
+    return reader.status == AVAssetReaderStatusCompleted && audio.length >= SHORTEST * sizeof(float) ? audio : nil;
+}
+
+void vein_choose_file(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.allowedContentTypes = @[UTTypeAudiovisualContent];
+        panel.message = @"Choose a recording or video to turn into text";
+        [NSApp activateIgnoringOtherApps:YES];
+        [panel beginWithCompletionHandler:^(NSModalResponse response) {
+            if (response != NSModalResponseOK) return;
+            NSURL *url = panel.URL;
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                NSString *why = nil;
+                NSData *audio = read_audio(url, &why);
+                if (!audio) { set_text(TEXT_FILE_ERROR, why); post(EV_FILE_FAILED); return; }
+                g_file = audio;
+                post_at(EV_FILE, audio.length / sizeof(float) * 1000 / RATE);
+            });
+        }];
+    });
+}
+
+void vein_transcribe_file(const uint8_t *words, size_t n) {
+    NSData *audio = g_file;
+    g_file = nil;
+    transcribe(audio, string_from(words, n));
+}
+
 size_t vein_text(uint32_t slot, uint8_t *out, size_t cap) {
     os_unfair_lock_lock(&g_text_lock);
     if (slot == TEXT_ACTION) {
@@ -723,6 +783,7 @@ static VeinMenu *g_menu;
     [self add:@"Settings…" event:EV_MENU_SETTINGS];
     [self add:@"Edit dictionary" event:EV_MENU_DICTIONARY];
     [self add:@"Retry last recording" event:EV_MENU_RETRY];
+    [self add:@"Transcribe a file…" event:EV_MENU_FILE];
     [self.item.menu addItem:NSMenuItem.separatorItem];
     self.login = [self.item.menu addItemWithTitle:@"Start at login" action:@selector(toggleLogin) keyEquivalent:@""];
     self.login.target = self;

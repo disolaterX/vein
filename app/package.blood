@@ -13,7 +13,7 @@ Package {
         macos: Link {
             c_sources: ["native/host.m"]
             c_flags: ["-fobjc-arc", "-O2"]
-            frameworks: ["AppKit", "AVFoundation", "CoreMedia", "CoreAudio", "ApplicationServices", "Carbon", "ServiceManagement", "IOKit"]
+            frameworks: ["AppKit", "AVFoundation", "CoreMedia", "CoreAudio", "UniformTypeIdentifiers", "ApplicationServices", "Carbon", "ServiceManagement", "IOKit"]
         }
     }
 }

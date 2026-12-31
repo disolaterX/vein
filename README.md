@@ -27,6 +27,7 @@ On first start Vein asks for the microphone, and you download a speech model in 
 - **Other sound stops while you speak.** Music and videos pause and then carry on, anything else goes silent, and calls are left alone. You can turn this off.
 - **A small glass pill** shows that it's listening. Pick its size and colour.
 - **Eight open speech models** to choose from, with accuracy and speed ratings for your language and accent. Download, update or delete them in Settings, or use your own Parakeet model.
+- **Recordings and videos** become text too: choose "Transcribe a file" in the menu bar. Up to 2 hours each.
 - **History** of everything you dictated, with search. It stays on your Mac.
 - **A dictionary** for names and words it gets wrong.
 
@@ -36,7 +37,7 @@ Words right out of 100, measured on casual conversation from the public [EdAcc](
 
 | Model | Size | All accents | Indian English |
 | --- | --- | --- | --- |
-| Parakeet Ultra (default) | 632 MB | 89 | 90 |
+| Parakeet Ultra (default, an improved Parakeet v3) | 632 MB | 89 | 90 |
 | Phonon 2.5 | 358 MB | 88 | 88 |
 | Parakeet v2 | 465 MB | 88 | 89 |
 | Parakeet Redux | 220 MB | 86 | 86 |

@@ -26,6 +26,7 @@ pub struct State {
     pub refused: bool = false
     pub latched: bool = false
     pub retrying: bool = false
+    pub file_ms: u64 = 0
     pub down_ms: u64 = 0
     pub tap_down: u64 = 0
     pub tapped: u64 = 0
@@ -328,9 +329,10 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
     if kind == EV_TEXT { deliver(mut s, mut cmds) }
     if kind == EV_NOT_PASTED && s.phase == .Idle { show_note(mut s, "Copied, press ⌘V", mut cmds) }
     if kind == EV_FAILED {
+        let again = s.retrying
         s.retrying = false
         Mac.sound(FAIL_SOUND)
-        show_note(mut s, "Failed. Use Retry in the menu", mut cmds)
+        show_note(mut s, if again { "Couldn't turn it into text" } else { "Failed. Use Retry in the menu" }, mut cmds)
     }
     if kind == EV_MIC_LOST && s.phase == .Recording {
         if Mac.first_sample_ms() == 0 {
@@ -347,6 +349,11 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
         let _ = try create_dictionary()
         Mac.open_path(std.bytes.of_str(dictionary_path()))
     }
+    if kind == EV_MENU_FILE { Mac.choose_file() }
+    if kind == EV_FILE {
+        if s.no_model { place(mut s); show_note(mut s, "Download a speech model first", mut cmds) } else { s.file_ms = ms }
+    }
+    if kind == EV_FILE_FAILED && s.phase != .Recording && s.phase != .Working { place(mut s); show_note(mut s, read_text(TEXT_FILE_ERROR), mut cmds) }
     if kind == EV_MENU_ACCESS { Mac.request_access() }
     if kind == EV_MENU_QUIT { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
@@ -449,6 +456,16 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
     }
 }
 
+priv fn start_file(mut s: State) needs { Mac, std.sys.Env, std.sys.Fs } {
+    s.ticks = s.file_ms / TICK_MS.to_u64()
+    s.file_ms = 0
+    s.dict = load_dictionary()
+    place(mut s)
+    s.phase = .Working
+    s.retrying = true
+    Mac.transcribe_file(std.bytes.of_str(hint_words(s.dict)))
+}
+
 priv fn publish(mut s: State) needs { Mac } {
     if s.open { Mac.window(std.bytes.of_str(screen_json(s)), s.front) }
     s.front = false
@@ -470,6 +487,7 @@ priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac,
         .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
         .Quit => { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     }
+    if s.file_ms > 0 && s.phase != .Recording && s.phase != .Working { start_file(mut s) }
     publish(mut s)
 }
 
