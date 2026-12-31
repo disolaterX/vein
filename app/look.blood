@@ -14,6 +14,7 @@ pub struct Settings {
     pub keys: str = "m:16"
     pub keys_name: str = "right ⌘"
     pub trigger: str = "hold_tap"
+    pub quiet: bool = true
 }
 
 @derive(std.Json)

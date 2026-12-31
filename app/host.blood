@@ -16,6 +16,8 @@ pub extern service Mac {
     fn shortcut(keys: [u8]) -> bool = "vein_shortcut"
     fn swallow_escape(on: bool) = "vein_swallow_escape"
     fn discard() = "vein_discard"
+    fn quiet() = "vein_quiet"
+    fn unquiet() = "vein_unquiet"
     fn warm() = "vein_warm"
     fn transcribe(words: [u8]) = "vein_transcribe"
     fn retry(words: [u8]) -> bool = "vein_retry"

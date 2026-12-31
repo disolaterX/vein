@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What the Vein window shows. The Blood app sends it whole after every change.
 struct Screen: Decodable, Equatable {
-    struct Settings: Decodable, Equatable { var look, colour, pill, size, model, folder, language, accent, keys, keys_name, trigger: String }
+    struct Settings: Decodable, Equatable { var look, colour, pill, size, model, folder, language, accent, keys, keys_name, trigger: String; var quiet: Bool }
     struct Choice: Decodable, Equatable, Identifiable { let id, label: String }
     struct Colour: Decodable, Equatable, Identifiable { let id: String; let rgb: Int }
     struct Model: Decodable, Equatable, Identifiable {
@@ -272,6 +272,11 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Keys") { KeysButton(name: screen.settings.keys_name) }
                 choice("Start by", "trigger", screen.settings.trigger, screen.triggers)
+                Toggle(isOn: Binding(get: { screen.settings.quiet }, set: { tell("quiet", $0 ? "on" : "off") })) {
+                    Text("Pause other sound while I speak")
+                    Text("Music and videos pause, anything else goes silent. Calls are left alone.").foregroundStyle(soft)
+                }
+                .tint(theme)
                 if !screen.keys_error.isEmpty { Label(screen.keys_error, systemImage: "exclamationmark.triangle") }
             } header: {
                 Text("Shortcut")

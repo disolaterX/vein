@@ -65,6 +65,8 @@ pub struct State {
 priv const TAP_MS: u64 = 400
 priv const DOUBLE_MS: u64 = 400
 priv const SHORTEST_MS: u64 = 300
+/// Long enough for the start sound, and to tell the shortcut from ⌘C.
+priv const QUIET_TICKS: u64 = 11
 priv const TICK_MS: i64 = 33
 priv const MIC_WAIT_TICKS: u64 = 90
 priv const LID_NOTE: str = "Lid is closed, mic is off"
@@ -109,6 +111,7 @@ priv fn go_idle(mut s: State) needs { Mac } {
     s.held = false
     s.latched = false
     Mac.swallow_escape(false)
+    Mac.unquiet()
 }
 
 priv fn place(mut s: State) needs { Mac } {
@@ -345,7 +348,7 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
         Mac.open_path(std.bytes.of_str(dictionary_path()))
     }
     if kind == EV_MENU_ACCESS { Mac.request_access() }
-    if kind == EV_MENU_QUIT { Mac.paste_done(); cmds.quit() }
+    if kind == EV_MENU_QUIT { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
         s.dict = load_dictionary()
         if Mac.retry(std.bytes.of_str(hint_words(s.dict))) {
@@ -360,6 +363,7 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
 priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac } {
     if s.phase != .Recording { return }
     s.ticks += 1
+    if s.ticks == QUIET_TICKS && s.settings.quiet { Mac.quiet() }
     let loud = std.f32.sqrt(Mac.level() * 9.0)
     s.bar_at = (s.bar_at + 1) % BARS
     s.bars[s.bar_at] = std.num.min(loud, 1.0)
@@ -416,6 +420,7 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
         save(mut s)
     }
     if name == "trigger" { s.settings.trigger = value.clone(); save(mut s) }
+    if name == "quiet" { s.settings.quiet = value == "on"; save(mut s) }
     if name == "look" { s.settings.look = value.clone(); save(mut s) }
     if name == "colour" { s.settings.colour = value.clone(); save(mut s) }
     if name == "pill" { s.settings.pill = value.clone(); save(mut s) }
@@ -463,7 +468,7 @@ priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac,
         .HideNote(no) => if s.phase == .Note && s.note_no == no { go_idle(mut s) }
         .Recheck => { s.can_paste = Mac.access(); s.mic = Mac.mic_access() }
         .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
-        .Quit => { Mac.paste_done(); cmds.quit() }
+        .Quit => { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     }
     publish(mut s)
 }

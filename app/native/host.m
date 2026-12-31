@@ -1,7 +1,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <CoreAudio/CoreAudio.h>
 #import <IOKit/IOKitLib.h>
+#import <IOKit/hidsystem/ev_keymap.h>
 #import <ServiceManagement/ServiceManagement.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -302,6 +304,89 @@ static NSData *take_audio(void) {
 void vein_discard(void) {
     (void)take_audio();
     dispatch_async(g_mic_queue, ^{ [g_mic close]; });
+}
+
+#pragma mark - Other sound
+
+/// Apps that stop and start with the Play key. Pressing it for any other app can open Music.
+static NSString *const PLAYERS[] = {
+    @"com.apple.WebKit.", @"com.google.Chrome", @"company.thebrowser.", @"org.mozilla.", @"com.microsoft.edgemac", @"com.brave.Browser",
+    @"com.operasoftware.", @"com.vivaldi.", @"com.apple.Music", @"com.apple.podcasts", @"com.apple.TV", @"com.apple.QuickTimePlayerX",
+    @"com.spotify.client", @"com.tidal.", @"com.amazon.music", @"org.videolan.vlc", @"com.colliderli.iina", @"tv.plex.",
+};
+
+static dispatch_queue_t g_quiet_queue;
+static AudioObjectID g_muted;
+static bool g_paused;
+
+static UInt32 audio_value(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
+    AudioObjectPropertyAddress address = {selector, scope, kAudioObjectPropertyElementMain};
+    UInt32 value = 0, size = sizeof value;
+    return AudioObjectGetPropertyData(object, &address, 0, NULL, &size, &value) ? 0 : value;
+}
+
+static AudioObjectID speaker(void) {
+    return audio_value(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal);
+}
+
+static bool mute(AudioObjectID device, UInt32 on) {
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
+    return !AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof on, &on);
+}
+
+static void press_play(void) {
+    for (int state = NX_KEYDOWN; state <= NX_KEYUP; state++) {
+        NSEvent *key = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:state << 8 timestamp:0
+            windowNumber:0 context:nil subtype:NX_SUBTYPE_AUX_CONTROL_BUTTONS data1:NX_KEYTYPE_PLAY << 16 | state << 8 data2:-1];
+        CGEventPost(kCGHIDEventTap, key.CGEvent);
+    }
+}
+
+/// What other apps are doing: `sound` if any plays, `player` if one of them is in `PLAYERS`. False during a call.
+static bool hear_others(bool *sound, bool *player) {
+    AudioObjectPropertyAddress address = {kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size)) return false;
+    NSMutableData *list = [NSMutableData dataWithLength:size];
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, list.mutableBytes)) return false;
+    const AudioObjectID *apps = list.bytes;
+    for (UInt32 i = 0; i < size / sizeof *apps; i++) {
+        if (!audio_value(apps[i], kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal)) continue;
+        if ((pid_t)audio_value(apps[i], kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal) == getpid()) continue;
+        if (audio_value(apps[i], kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal)) return false;
+        *sound = true;
+        CFStringRef name = NULL;
+        UInt32 name_size = sizeof name;
+        address.mSelector = kAudioProcessPropertyBundleID;
+        if (AudioObjectGetPropertyData(apps[i], &address, 0, NULL, &name_size, &name) || !name) continue;
+        NSString *bundle = CFBridgingRelease(name);
+        for (size_t p = 0; p < sizeof PLAYERS / sizeof *PLAYERS; p++) if ([bundle hasPrefix:PLAYERS[p]]) *player = true;
+    }
+    return true;
+}
+
+/// An app counts as playing for some ten seconds after it was paused, so the key can start it instead.
+/// The mute hides that, and the second press pauses it again.
+void vein_quiet(void) {
+    dispatch_async(g_quiet_queue, ^{
+        bool sound = false, player = false;
+        if (g_muted || g_paused || !hear_others(&sound, &player) || !sound) return;
+        if (player && access_granted()) { press_play(); g_paused = true; }
+        AudioObjectID device = speaker();
+        if (audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)) return;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"muted"];
+        if (mute(device, 1)) g_muted = device;
+    });
+}
+
+void vein_unquiet(void) {
+    dispatch_sync(g_quiet_queue, ^{
+        if (g_paused) press_play();
+        if (g_muted) mute(g_muted, 0);
+        g_paused = false;
+        g_muted = 0;
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+    });
 }
 
 #pragma mark - Speech
@@ -674,6 +759,11 @@ int32_t vein_start(void) {
     g_data_queue = dispatch_queue_create("vein.mic.data", high);
     g_speech_queue = dispatch_queue_create("vein.speech", high);
     g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);
+    g_quiet_queue = dispatch_queue_create("vein.quiet", high);
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"muted"]) {
+        mute(speaker(), 0);
+        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+    }
     g_mic = [VeinMic new];
     g_actions = [NSMutableArray array];
     void (*ui)(void (*)(const char *)) = speech_symbol("vein_ui_start");
