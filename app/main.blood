@@ -26,7 +26,8 @@ pub struct State {
     pub refused: bool = false
     pub latched: bool = false
     pub retrying: bool = false
-    pub file_ms: u64 = 0
+    pub files: Vec<u64> = []
+    pub file_error: str = ""
     pub down_ms: u64 = 0
     pub tap_down: u64 = 0
     pub tapped: u64 = 0
@@ -194,7 +195,7 @@ priv fn deliver(mut s: State, mut cmds: ui.Cmds<Msg>) needs { Mac, std.sys.Env, 
     s.retrying = false
     let text = clean(read_text(TEXT_HEARD), s.dict)
     if text.is_empty() {
-        show_note(mut s, if Mac.mic_shut() { LID_NOTE } else { "Didn't hear anything" }, mut cmds)
+        show_note(mut s, if !retried && Mac.mic_shut() { LID_NOTE } else { "Didn't hear anything" }, mut cmds)
         return
     }
     let entry = Entry { at: now_s(), secs, text: text.clone() }
@@ -349,11 +350,9 @@ priv fn on_event(mut s: State, kind: u32, ms: u64, mut cmds: ui.Cmds<Msg>) needs
         let _ = try create_dictionary()
         Mac.open_path(std.bytes.of_str(dictionary_path()))
     }
-    if kind == EV_MENU_FILE { Mac.choose_file() }
-    if kind == EV_FILE {
-        if s.no_model { place(mut s); show_note(mut s, "Download a speech model first", mut cmds) } else { s.file_ms = ms }
-    }
-    if kind == EV_FILE_FAILED && s.phase != .Recording && s.phase != .Working { place(mut s); show_note(mut s, read_text(TEXT_FILE_ERROR), mut cmds) }
+    if kind == EV_MENU_FILE { if s.no_model { open_window(mut s); show_page(mut s, .Settings) } else { Mac.choose_file() } }
+    if kind == EV_FILE { s.files.push(ms) }
+    if kind == EV_FILE_FAILED { s.file_error = read_text(TEXT_FILE_ERROR) }
     if kind == EV_MENU_ACCESS { Mac.request_access() }
     if kind == EV_MENU_QUIT { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     if kind == EV_MENU_RETRY && s.phase != .Recording && s.phase != .Working {
@@ -457,8 +456,7 @@ priv fn on_action(mut s: State, text: str) needs { Mac, std.sys.Env, std.sys.Fs 
 }
 
 priv fn start_file(mut s: State) needs { Mac, std.sys.Env, std.sys.Fs } {
-    s.ticks = s.file_ms / TICK_MS.to_u64()
-    s.file_ms = 0
+    s.ticks = (s.files.remove(0) ?? 0) / TICK_MS.to_u64()
     s.dict = load_dictionary()
     place(mut s)
     s.phase = .Working
@@ -487,7 +485,13 @@ priv fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Mac,
         .Progress => if s.downloading is .Some(i) { s.got = Mac.model_bytes(std.bytes.of_str(models()[i].id)) }
         .Quit => { Mac.unquiet(); Mac.paste_done(); cmds.quit() }
     }
-    if s.file_ms > 0 && s.phase != .Recording && s.phase != .Working { start_file(mut s) }
+    if s.phase == .Idle && !s.file_error.is_empty() {
+        place(mut s)
+        show_note(mut s, s.file_error.clone(), mut cmds)
+        s.file_error = ""
+    } else if s.phase == .Idle && s.files.len() > 0 && !s.no_model {
+        start_file(mut s)
+    }
     publish(mut s)
 }
 

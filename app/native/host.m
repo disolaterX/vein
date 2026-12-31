@@ -317,8 +317,7 @@ static NSString *const PLAYERS[] = {
 };
 
 static dispatch_queue_t g_quiet_queue;
-static AudioObjectID g_muted;
-static bool g_paused;
+static AudioObjectID g_muted, g_paused;
 
 static UInt32 audio_value(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress address = {selector, scope, kAudioObjectPropertyElementMain};
@@ -333,6 +332,27 @@ static AudioObjectID speaker(void) {
 static bool mute(AudioObjectID device, UInt32 on) {
     AudioObjectPropertyAddress address = {kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain};
     return !AudioObjectSetPropertyData(device, &address, 0, NULL, sizeof on, &on);
+}
+
+static bool set_quiet(AudioObjectID device) {
+    CFStringRef name = NULL;
+    UInt32 size = sizeof name;
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &name) || !name) return false;
+    [NSUserDefaults.standardUserDefaults setObject:CFBridgingRelease(name) forKey:@"muted"];
+    if (mute(device, 1)) return true;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+    return false;
+}
+
+static void undo_old_mute(void) {
+    CFStringRef name = (__bridge CFStringRef)[NSUserDefaults.standardUserDefaults stringForKey:@"muted"];
+    if (!name) return;
+    AudioObjectID device = kAudioObjectUnknown;
+    UInt32 size = sizeof device;
+    AudioObjectPropertyAddress address = {kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, sizeof name, &name, &size, &device);
+    if (device != kAudioObjectUnknown && mute(device, 0)) [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
 }
 
 static void press_play(void) {
@@ -372,21 +392,17 @@ void vein_quiet(void) {
     dispatch_async(g_quiet_queue, ^{
         bool sound = false, player = false;
         if (g_muted || g_paused || !hear_others(&sound, &player) || !sound) return;
-        if (player && access_granted()) { press_play(); g_paused = true; }
         AudioObjectID device = speaker();
-        if (audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput)) return;
-        [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"muted"];
-        if (mute(device, 1)) g_muted = device;
+        if (!audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput) && set_quiet(device)) g_muted = device;
+        if (player && access_granted()) { press_play(); g_paused = device; }
     });
 }
 
 void vein_unquiet(void) {
     dispatch_sync(g_quiet_queue, ^{
-        if (g_paused) press_play();
-        if (g_muted) mute(g_muted, 0);
-        g_paused = false;
-        g_muted = 0;
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+        if (g_paused && g_paused == speaker()) press_play();
+        if (g_muted && mute(g_muted, 0)) [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
+        g_paused = g_muted = 0;
     });
 }
 
@@ -587,20 +603,20 @@ bool vein_retry(const uint8_t *words, size_t n) {
     return true;
 }
 
-static NSData *g_file;
+static NSMutableArray<NSData *> *g_files;
 
 static NSData *read_audio(NSURL *url, NSString **why) {
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
+    NSArray *tracks = [asset tracksWithMediaType:AVMediaTypeAudio];
     double seconds = CMTimeGetSeconds(asset.duration);
 #pragma clang diagnostic pop
     *why = @"Can't read sound from that file";
-    if (!track) return nil;
+    if (!tracks.count) return nil;
     if (seconds > MAX_FILE_SECONDS) { *why = @"That file is over 2 hours"; return nil; }
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
-    AVAssetReaderTrackOutput *output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
+    AVAssetReaderAudioMixOutput *output = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks:tracks audioSettings:@{
         AVFormatIDKey: @(kAudioFormatLinearPCM), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @1,
         AVLinearPCMBitDepthKey: @32, AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsBigEndianKey: @NO,
         AVLinearPCMIsNonInterleaved: @NO,
@@ -633,16 +649,21 @@ void vein_choose_file(void) {
                 NSString *why = nil;
                 NSData *audio = read_audio(url, &why);
                 if (!audio) { set_text(TEXT_FILE_ERROR, why); post(EV_FILE_FAILED); return; }
-                g_file = audio;
-                post_at(EV_FILE, audio.length / sizeof(float) * 1000 / RATE);
+                @synchronized (g_files) {
+                    [g_files addObject:audio];
+                    post_at(EV_FILE, audio.length / sizeof(float) * 1000 / RATE);
+                }
             });
         }];
     });
 }
 
 void vein_transcribe_file(const uint8_t *words, size_t n) {
-    NSData *audio = g_file;
-    g_file = nil;
+    NSData *audio = nil;
+    @synchronized (g_files) {
+        audio = g_files.firstObject;
+        if (audio) [g_files removeObjectAtIndex:0];
+    }
     transcribe(audio, string_from(words, n));
 }
 
@@ -821,12 +842,10 @@ int32_t vein_start(void) {
     g_speech_queue = dispatch_queue_create("vein.speech", high);
     g_model_queue = dispatch_queue_create("vein.model", DISPATCH_QUEUE_SERIAL);
     g_quiet_queue = dispatch_queue_create("vein.quiet", high);
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"muted"]) {
-        mute(speaker(), 0);
-        [NSUserDefaults.standardUserDefaults removeObjectForKey:@"muted"];
-    }
+    undo_old_mute();
     g_mic = [VeinMic new];
     g_actions = [NSMutableArray array];
+    g_files = [NSMutableArray array];
     void (*ui)(void (*)(const char *)) = speech_symbol("vein_ui_start");
     if (ui) ui(picked);
     reopen_folder();
