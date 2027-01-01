@@ -3,7 +3,6 @@
 #import <Carbon/Carbon.h>
 #import <CoreAudio/CoreAudio.h>
 #import <IOKit/IOKitLib.h>
-#import <IOKit/hidsystem/ev_keymap.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -310,15 +309,8 @@ void vein_discard(void) {
 
 #pragma mark - Other sound
 
-/// Apps that stop and start with the Play key. Pressing it for any other app can open Music.
-static NSString *const PLAYERS[] = {
-    @"com.apple.WebKit.", @"com.google.Chrome", @"company.thebrowser.", @"org.mozilla.", @"com.microsoft.edgemac", @"com.brave.Browser",
-    @"com.operasoftware.", @"com.vivaldi.", @"com.apple.Music", @"com.apple.podcasts", @"com.apple.TV", @"com.apple.QuickTimePlayerX",
-    @"com.spotify.client", @"com.tidal.", @"com.amazon.music", @"org.videolan.vlc", @"com.colliderli.iina", @"tv.plex.",
-};
-
 static dispatch_queue_t g_quiet_queue;
-static AudioObjectID g_muted, g_paused;
+static bool g_quiet;
 
 static UInt32 audio_value(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress address = {selector, scope, kAudioObjectPropertyElementMain};
@@ -361,16 +353,8 @@ static void undo_mutes(void) {
     [NSUserDefaults.standardUserDefaults setObject:left.count ? left : nil forKey:@"muted"];
 }
 
-static void press_play(void) {
-    for (int state = NX_KEYDOWN; state <= NX_KEYUP; state++) {
-        NSEvent *key = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:state << 8 timestamp:0
-            windowNumber:0 context:nil subtype:NX_SUBTYPE_AUX_CONTROL_BUTTONS data1:NX_KEYTYPE_PLAY << 16 | state << 8 data2:-1];
-        CGEventPost(kCGHIDEventTap, key.CGEvent);
-    }
-}
-
-/// What other apps are doing: `sound` if any plays, `player` if one of them is in `PLAYERS`. False during a call.
-static bool hear_others(bool *sound, bool *player) {
+/// Whether another app plays sound.
+static bool others_play(void) {
     AudioObjectPropertyAddress address = {kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
     UInt32 size = 0;
     if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, NULL, &size)) return false;
@@ -379,37 +363,25 @@ static bool hear_others(bool *sound, bool *player) {
     const AudioObjectID *apps = list.bytes;
     for (UInt32 i = 0; i < size / sizeof *apps; i++) {
         if (!audio_value(apps[i], kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal)) continue;
-        if ((pid_t)audio_value(apps[i], kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal) == getpid()) continue;
-        if (audio_value(apps[i], kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal)) return false;
-        *sound = true;
-        CFStringRef name = NULL;
-        UInt32 name_size = sizeof name;
-        address.mSelector = kAudioProcessPropertyBundleID;
-        if (AudioObjectGetPropertyData(apps[i], &address, 0, NULL, &name_size, &name) || !name) continue;
-        NSString *bundle = CFBridgingRelease(name);
-        for (size_t p = 0; p < sizeof PLAYERS / sizeof *PLAYERS; p++) if ([bundle hasPrefix:PLAYERS[p]]) *player = true;
+        if ((pid_t)audio_value(apps[i], kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal) != getpid()) return true;
     }
-    return true;
+    return false;
 }
 
-/// An app counts as playing for some ten seconds after it was paused, so the key can start it instead.
-/// The mute hides that, and the second press pauses it again.
+/// Mutes and never presses Play/Pause: macOS doesn't say whether a player is paused, so the key can start it.
 void vein_quiet(void) {
     dispatch_async(g_quiet_queue, ^{
-        bool sound = false, player = false;
-        if (!g_muted) undo_mutes();
-        if (g_muted || g_paused || !hear_others(&sound, &player) || !sound) return;
+        if (g_quiet) return;
+        undo_mutes();
         AudioObjectID device = speaker();
-        if (!audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput) && set_quiet(device)) g_muted = device;
-        if (player && access_granted()) { press_play(); g_paused = device; }
+        g_quiet = others_play() && !audio_value(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput) && set_quiet(device);
     });
 }
 
 void vein_unquiet(void) {
     dispatch_sync(g_quiet_queue, ^{
-        if (g_paused && g_paused == speaker()) press_play();
-        if (g_muted) undo_mutes();
-        g_paused = g_muted = 0;
+        if (g_quiet) undo_mutes();
+        g_quiet = false;
     });
 }
 

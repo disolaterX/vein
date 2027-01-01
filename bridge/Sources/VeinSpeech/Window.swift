@@ -273,8 +273,8 @@ struct SettingsView: View {
                 LabeledContent("Keys") { KeysButton(name: screen.settings.keys_name) }
                 choice("Start by", "trigger", screen.settings.trigger, screen.triggers)
                 Toggle(isOn: Binding(get: { screen.settings.quiet }, set: { tell("quiet", $0 ? "on" : "off") })) {
-                    Text("Pause other sound while I speak")
-                    Text("Music and videos pause and the rest is muted, except in calls that use your microphone.").foregroundStyle(soft)
+                    Text("Mute other sound while I speak")
+                    Text("Music, videos and calls keep running silently. People in a call still hear you.").foregroundStyle(soft)
                 }
                 .tint(theme)
                 if !screen.keys_error.isEmpty { Label(screen.keys_error, systemImage: "exclamationmark.triangle") }
