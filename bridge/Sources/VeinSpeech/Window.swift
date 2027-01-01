@@ -314,7 +314,7 @@ struct SettingsView: View {
                     Button("Check for model updates") { tell("check") }.buttonStyle(.glass).disabled(screen.busy)
                 }
             } footer: {
-                Text("Models run on this Mac. Your voice is never uploaded. All are free and come from Hugging Face. TinyASR is under Apache 2.0, the rest under CC BY 4.0.")
+                Text("Models run on this Mac. Your voice is never uploaded. All are free and come from Hugging Face. Cohere and TinyASR are under Apache 2.0, the rest under CC BY 4.0.")
                     .foregroundStyle(soft)
             }
             .listRowBackground(Card())

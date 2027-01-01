@@ -6,6 +6,8 @@ final class Engine: @unchecked Sendable {
 
     private enum Model {
         case parakeet(AsrManager)
+        case unified(UnifiedAsrManager)
+        case cohere(Cohere)
         case tiny(TinyASR)
     }
 
@@ -45,13 +47,19 @@ final class Engine: @unchecked Sendable {
     private func build(_ id: String) -> Model? {
         var made: Model?
         let ok = run {
-            if let offer = Offer.all[id], case .tiny(let language) = offer.kind {
-                made = .tiny(try TinyASR(model: offer.place, language: language))
-                return
+            let offer = Offer.all[id]
+            switch offer?.kind {
+            case .tiny(let language): made = .tiny(try TinyASR(model: offer!.place, language: language))
+            case .cohere: made = .cohere(try Cohere(model: offer!.place))
+            case .unified:
+                let manager = UnifiedAsrManager()
+                try await manager.loadModels(from: offer!.place)
+                made = .unified(manager)
+            case .parakeet, nil:
+                let manager = AsrManager()
+                try await manager.loadModels(try self.parakeet(id))
+                made = .parakeet(manager)
             }
-            let manager = AsrManager()
-            try await manager.loadModels(try self.parakeet(id))
-            made = .parakeet(manager)
         }
         return ok ? made : nil
     }
@@ -73,6 +81,8 @@ final class Engine: @unchecked Sendable {
         let ok = run {
             switch model {
             case .tiny(let tiny): text = try tiny.transcribe(samples, words: words)
+            case .cohere(let cohere): text = try cohere.transcribe(samples, language: self.spoken == "en" ? "en" : nil)
+            case .unified(let manager): text = try await manager.transcribe(samples)
             case .parakeet(let manager):
                 await manager.setCustomVocabulary(words.map { CustomVocabularyTerm(text: $0) })
                 var state = try TdtDecoderState(decoderLayers: await manager.decoderLayerCount)
@@ -85,7 +95,11 @@ final class Engine: @unchecked Sendable {
     func unload() {
         guard let old = model else { return }
         model = nil
-        if case .parakeet(let manager) = old { _ = run { await manager.cleanup() } }
+        switch old {
+        case .parakeet(let manager): _ = run { await manager.cleanup() }
+        case .unified(let manager): _ = run { await manager.cleanup() }
+        case .cohere, .tiny: break
+        }
     }
 
     func remove(_ id: String) -> Bool {
