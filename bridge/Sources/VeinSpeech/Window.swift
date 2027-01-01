@@ -314,7 +314,7 @@ struct SettingsView: View {
                     Button("Check for model updates") { tell("check") }.buttonStyle(.glass).disabled(screen.busy)
                 }
             } footer: {
-                Text("Models run on this Mac. Your voice is never uploaded. All are free and come from Hugging Face. Cohere and TinyASR are under Apache 2.0, the rest under CC BY 4.0.")
+                Text("Models run on this Mac. Your voice is never uploaded. All are free and come from Hugging Face. Cohere and TinyASR are under Apache 2.0, Parakeet Unified under the NVIDIA Open Model License, the rest under CC BY 4.0.")
                     .foregroundStyle(soft)
             }
             .listRowBackground(Card())
@@ -411,7 +411,7 @@ struct ModelView: View {
                 }
                 .padding(.top, 2)
             } else {
-                Text("Doesn't know this language.").foregroundStyle(soft)
+                Text("Not rated for this language.").foregroundStyle(soft)
             }
         }
         .confirmationDialog("Delete \(model.name)?", isPresented: $asking) {

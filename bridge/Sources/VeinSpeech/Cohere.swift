@@ -6,6 +6,8 @@ final class Cohere {
 
     private static let engine: Void = {
         transcribe_log_set(nil, nil)
+        // Without this ggml wakes the processor every 5 ms until Vein quits, even with no model loaded.
+        setenv("GGML_METAL_NO_RESIDENCY", "1", 1)
         _ = transcribe_device_count()
         // ggml's own cleanup at exit crashes while a model is loaded (ggml-metal-device.m, rsets assertion), so leave before it runs. Counting devices registers that cleanup first.
         atexit { _exit(0) }
@@ -31,7 +33,7 @@ final class Cohere {
         defer { free(code) }
         options.language = UnsafePointer(code)
         let status = transcribe_run(session, samples, Int32(samples.count), &options)
-        guard status == TRANSCRIBE_OK || transcribe_was_truncated(session) else {
+        guard [TRANSCRIBE_OK, TRANSCRIBE_ERR_OUTPUT_TRUNCATED, TRANSCRIBE_ERR_OUTPUT_REPETITION].contains(status) else {
             throw Problem(String(cString: transcribe_status_string(Int32(status.rawValue))))
         }
         return String(cString: transcribe_full_text(session)).trimmingCharacters(in: .whitespacesAndNewlines)

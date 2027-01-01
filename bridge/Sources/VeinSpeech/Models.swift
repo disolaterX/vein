@@ -76,7 +76,7 @@ struct Offer {
         try? FileManager.default.removeItem(at: note)
     }
 
-    /// Downloads the model, or its newer version. An installed model is replaced only once the new one loads.
+    /// Downloads the model, or its newer version. An installed model is replaced only once the new one is complete.
     func download() async throws {
         switch kind {
         case .parakeet(let version):
@@ -90,8 +90,10 @@ struct Offer {
             let (file, sum) = try await fetch(path, try await listing())
             defer { try? FileManager.default.removeItem(at: file) }
             _ = try Cohere(model: file)
-            try FileManager.default.createDirectory(at: Self.own, withIntermediateDirectories: true)
-            _ = try FileManager.default.replaceItemAt(place, withItemAt: file)
+            try FileManager.default.createDirectory(at: staged.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: staged)
+            try FileManager.default.moveItem(at: file, to: staged)
+            _ = try FileManager.default.replaceItemAt(place, withItemAt: staged)
             try sum.write(to: note, atomically: true, encoding: .utf8)
         case .tiny(let language):
             let files = try await listing()

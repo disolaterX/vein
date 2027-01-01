@@ -13,7 +13,7 @@ public func select(_ id: Id) { engine.wanted = String(cString: id) }
 public func language(_ code: Id) { engine.spoken = String(cString: code) }
 
 @_cdecl("vein_speech_load")
-public func load() -> Int32 { engine.load() ? 1 : 0 }
+public func load() -> Int32 { engine.warm() ? 1 : 0 }
 
 @_cdecl("vein_speech_prepare")
 public func prepare(_ id: Id) -> Int32 { engine.prepare(String(cString: id)) ? 1 : 0 }

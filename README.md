@@ -75,7 +75,7 @@ The app is written in [Blood](https://github.com/anomalyco/blood): state, decisi
 - [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) runs the Parakeet models.
 - [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) runs the Cohere models.
 - [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0). `bridge/Sources/CTinyASR/include/tinyasr.h` comes from it.
-- Models are downloaded from Hugging Face under their own licences: CC BY 4.0, and Apache 2.0 for Cohere Transcribe and TinyASR.
+- Models are downloaded from Hugging Face under their own licences: CC BY 4.0, Apache 2.0 for Cohere Transcribe and TinyASR, and the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) for Parakeet Unified.
 
 ## Licence
 
