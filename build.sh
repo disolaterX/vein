@@ -11,6 +11,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resourc
 
 (cd bridge && swift build -c release)
 cp -f bridge/.build/release/libVeinSpeech.dylib "$APP/Contents/Frameworks/"
+ENGINE="$(echo bridge/.build/artifacts/*/CTranscribe/TranscribeCpp.xcframework)"
+ditto --arch arm64 "$ENGINE"/macos-*/CTranscribe.framework "$APP/Contents/Frameworks/CTranscribe.framework"
 strip -x "$APP/Contents/Frameworks/libVeinSpeech.dylib" 2>/dev/null
 (cd app && "$BLOOD" build vein.main -o "$APP/Contents/MacOS/Vein")
 cp -f vendor/tinyasr/LICENSE "$APP/Contents/Resources/TinyASR-LICENSE.txt"
@@ -19,6 +21,7 @@ for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do cp -f "vendor/to
 cp -f bridge/.build/checkouts/FluidAudio/LICENSE "$APP/Contents/Resources/FluidAudio-LICENSE.txt"
 cp -f bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/*.md "$APP/Contents/Resources/"
 cp -Rf bridge/.build/checkouts/FluidAudio/ThirdPartyLicenses/KokoroANE-v3 "$APP/Contents/Resources/KokoroANE-v3-licences"
+for f in "$ENGINE"/LICENSE*; do cp -f "$f" "$APP/Contents/Resources/transcribe.cpp-${f##*/}"; done
 cp -f sounds/*.wav "$APP/Contents/Resources/"
 [ -f icon/Vein.icns ] && cp -f icon/Vein.icns "$APP/Contents/Resources/"
 
@@ -47,6 +50,7 @@ cat > "$APP/Contents/Info.plist" <<P
 </dict></plist>
 P
 
+codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/CTranscribe.framework"
 codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/libVeinSpeech.dylib"
 codesign --force --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"

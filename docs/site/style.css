@@ -202,7 +202,7 @@ body:has(.pill.on) .note { opacity: 0; }
 
 .accents { padding-left: calc(var(--side) + 2vw); }
 .accents .chips { margin-top: 2.4rem; }
-.models { --row: 84px; position: relative; height: calc(var(--row) * 7); margin: 2.6rem 0 1.6rem; padding: 0; list-style: none; }
+.models { --row: 84px; position: relative; height: calc(var(--row) * 10); margin: 2.6rem 0 1.6rem; padding: 0; list-style: none; }
 .models li {
   position: absolute;
   inset: 0 0 auto;

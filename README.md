@@ -18,7 +18,7 @@ Private dictation for the Mac. Speech is turned into text on your Mac and never 
 
 **[Download Vein](https://github.com/disolaterX/vein/releases/latest)**, open the zip and drag Vein to Applications. It is signed and checked by Apple. You need a Mac with Apple silicon and macOS 26 or later.
 
-On first start Vein asks for the microphone, and you download a speech model in Settings (38 to 632 MB). It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
+On first start Vein asks for the microphone, and you download a speech model in Settings (38 MB to 1.4 GB). It copies what you said, so you can press ⌘V. Give it the optional paste permission and it pastes by itself; Vein shows the steps.
 
 ## What it does
 
@@ -26,7 +26,7 @@ On first start Vein asks for the microphone, and you download a speech model in 
 - **Or choose your own shortcut**: one key such as fn, several such as right ⌘ + right ⌥, or a combination such as ⌥Space. Hold, tap, double tap, or tap and then hold.
 - **Other sound is muted while you speak**, if your speakers or headphones allow it. Music, videos and calls keep running silently. People in a call still hear you. You can turn this off.
 - **A small glass pill** shows that it's listening. Pick its size and colour.
-- **Eight open speech models** to choose from, with accuracy and speed ratings for your language and accent. Download, update or delete them in Settings, or use your own Parakeet model.
+- **Eleven open speech models** to choose from, with accuracy and speed ratings for your language and accent. Download, update or delete them in Settings, or use your own Parakeet model.
 - **Recordings and videos** become text too: choose "Transcribe a file" in the menu bar. Up to 2 hours each.
 - **History** of everything you dictated, with search. It stays on your Mac.
 - **A dictionary** for names and words it gets wrong.
@@ -37,9 +37,12 @@ Words right out of 100, measured on casual conversation from the public [EdAcc](
 
 | Model | Size | All accents | Indian English |
 | --- | --- | --- | --- |
+| Cohere Transcribe 2 | 1.4 GB | 91 | 91 |
+| Cohere Transcribe 2 Nano | 335 MB | 90 | 90 |
 | Parakeet Ultra (default, an improved Parakeet v3) | 632 MB | 89 | 90 |
 | Phonon 2.5 | 358 MB | 88 | 88 |
 | Parakeet v2 | 465 MB | 88 | 89 |
+| Parakeet Unified | 614 MB | 87 | 89 |
 | Parakeet Redux | 220 MB | 86 | 86 |
 | Parakeet 110M | 228 MB | 85 | 86 |
 | Bark 3.0 Clean | 448 MB | 82 | 81 |
@@ -70,8 +73,9 @@ The app is written in [Blood](https://github.com/anomalyco/blood): state, decisi
 ## Credits
 
 - [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache 2.0) runs the Parakeet models.
+- [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT) runs the Cohere models.
 - [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache 2.0). `bridge/Sources/CTinyASR/include/tinyasr.h` comes from it.
-- Models are downloaded from Hugging Face under their own licences: CC BY 4.0, and Apache 2.0 for TinyASR.
+- Models are downloaded from Hugging Face under their own licences: CC BY 4.0, Apache 2.0 for Cohere Transcribe and TinyASR, and the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) for Parakeet Unified.
 
 ## Licence
 

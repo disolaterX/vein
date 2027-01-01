@@ -12,7 +12,7 @@ pub struct Model {
 
 pub fn models() -> Vec<Model> {
     [
-        Model { id: "ultra", name: "Parakeet Ultra", note: "An improved Parakeet v3. Best choice for most people.", maker: "moondream", mb: 632, ms: 46 }
+        Model { id: "ultra", name: "Parakeet Ultra", note: "An improved Parakeet v3. The one Vein starts with.", maker: "moondream", mb: 632, ms: 46 }
         Model { id: "phonon25", name: "Phonon 2.5", note: "Closest to Ultra, at just over half the size.", maker: "Fermion Research", mb: 358, ms: 50 }
         Model { id: "bark", name: "Bark 3.0 Clean", note: "English only. Leaves out fillers and false starts.", maker: "Conway Research", mb: 448, ms: 45 }
         Model { id: "v2", name: "Parakeet v2", note: "English only.", maker: "NVIDIA", mb: 465, ms: 51 }
@@ -20,6 +20,9 @@ pub fn models() -> Vec<Model> {
         Model { id: "110m", name: "Parakeet 110M", note: "English only. The fastest and lightest to run.", maker: "NVIDIA", mb: 228, ms: 15 }
         Model { id: "tiny-en", name: "TinyASR", note: "English only. The smallest by far.", maker: "Telegram", mb: 38, ms: 113 }
         Model { id: "tiny-hi", name: "TinyASR Hindi", note: "Writes Hindi, like नमस्ते. Weak in English.", maker: "Telegram", mb: 38, ms: 60 }
+        Model { id: "unified", name: "Parakeet Unified", note: "English only. Newer than v2.", maker: "NVIDIA", mb: 614, ms: 39 }
+        Model { id: "cohere-nano", name: "Cohere Transcribe 2 Nano", note: "As accurate as Ultra, at about half the size.", maker: "Cohere", mb: 335, ms: 48 }
+        Model { id: "cohere", name: "Cohere Transcribe 2", note: "The most accurate in every English accent, and the biggest.", maker: "Cohere", mb: 1405, ms: 134 }
     ]
 }
 
@@ -37,33 +40,33 @@ pub struct Voice {
 pub fn languages() -> Vec<Voice> {
     [
         Voice { id: "en", label: "English", right: [] }
-        Voice { id: "hi", label: "Hindi", right: [0, 0, 0, 0, 0, 0, 0, 896] }
-        Voice { id: "eu", label: "Other European", right: [883, 870, 0, 0, 869, 0, 0, 0] }
+        Voice { id: "hi", label: "Hindi", right: [0, 0, 0, 0, 0, 0, 0, 896, 0, 0, 0] }
+        Voice { id: "eu", label: "Other European", right: [883, 870, 0, 0, 869, 0, 0, 0, 0, 0, 0] }
     ]
 }
 
 pub fn accents() -> Vec<Voice> {
     [
-        Voice { id: "", label: "Any", right: [889, 877, 816, 877, 856, 845, 783, 639] }
-        Voice { id: "american", label: "American", right: [899, 893, 822, 885, 876, 859, 800, 682] }
-        Voice { id: "british", label: "British", right: [887, 873, 819, 878, 847, 840, 787, 593] }
-        Voice { id: "catalan", label: "Catalan", right: [884, 871, 805, 872, 861, 826, 778, 608] }
-        Voice { id: "chinese", label: "Chinese", right: [884, 869, 822, 874, 847, 848, 769, 623] }
-        Voice { id: "eastern-european", label: "Eastern European", right: [913, 902, 861, 904, 896, 887, 835, 740] }
-        Voice { id: "egyptian", label: "Egyptian", right: [929, 922, 859, 921, 915, 906, 852, 788] }
-        Voice { id: "indian", label: "Indian", right: [898, 876, 812, 894, 855, 863, 778, 612] }
-        Voice { id: "indonesian", label: "Indonesian", right: [831, 815, 761, 832, 780, 796, 658, 518] }
-        Voice { id: "irish", label: "Irish", right: [897, 885, 831, 886, 859, 857, 799, 622] }
-        Voice { id: "italian", label: "Italian", right: [917, 912, 844, 904, 897, 884, 818, 703] }
-        Voice { id: "jamaican", label: "Jamaican", right: [848, 830, 767, 839, 786, 782, 715, 500] }
-        Voice { id: "kenyan", label: "Kenyan", right: [857, 839, 778, 835, 811, 792, 733, 599] }
-        Voice { id: "latin-american", label: "Latin American", right: [925, 910, 873, 909, 896, 895, 867, 792] }
-        Voice { id: "lithuanian", label: "Lithuanian", right: [926, 921, 836, 912, 907, 896, 821, 712] }
-        Voice { id: "nigerian", label: "Nigerian", right: [878, 853, 774, 859, 836, 801, 766, 528] }
-        Voice { id: "scottish", label: "Scottish", right: [899, 884, 865, 891, 873, 874, 827, 622] }
-        Voice { id: "south-african", label: "South African", right: [918, 918, 878, 921, 895, 887, 832, 712] }
-        Voice { id: "spanish", label: "Spanish", right: [887, 878, 828, 875, 856, 843, 778, 644] }
-        Voice { id: "vietnamese", label: "Vietnamese", right: [813, 804, 723, 807, 775, 768, 674, 552] }
+        Voice { id: "", label: "Any", right: [889, 877, 816, 877, 856, 845, 783, 639, 874, 896, 905] }
+        Voice { id: "american", label: "American", right: [899, 893, 822, 885, 876, 859, 800, 682, 883, 907, 913] }
+        Voice { id: "british", label: "British", right: [887, 873, 819, 878, 847, 840, 787, 593, 876, 897, 905] }
+        Voice { id: "catalan", label: "Catalan", right: [884, 871, 805, 872, 861, 826, 778, 608, 862, 901, 903] }
+        Voice { id: "chinese", label: "Chinese", right: [884, 869, 822, 874, 847, 848, 769, 623, 875, 893, 903] }
+        Voice { id: "eastern-european", label: "Eastern European", right: [913, 902, 861, 904, 896, 887, 835, 740, 894, 918, 920] }
+        Voice { id: "egyptian", label: "Egyptian", right: [929, 922, 859, 921, 915, 906, 852, 788, 919, 932, 939] }
+        Voice { id: "indian", label: "Indian", right: [898, 876, 812, 894, 855, 863, 778, 612, 889, 900, 908] }
+        Voice { id: "indonesian", label: "Indonesian", right: [831, 815, 761, 832, 780, 796, 658, 518, 827, 840, 862] }
+        Voice { id: "irish", label: "Irish", right: [897, 885, 831, 886, 859, 857, 799, 622, 888, 902, 911] }
+        Voice { id: "italian", label: "Italian", right: [917, 912, 844, 904, 897, 884, 818, 703, 893, 917, 921] }
+        Voice { id: "jamaican", label: "Jamaican", right: [848, 830, 767, 839, 786, 782, 715, 500, 843, 871, 884] }
+        Voice { id: "kenyan", label: "Kenyan", right: [857, 839, 778, 835, 811, 792, 733, 599, 835, 868, 879] }
+        Voice { id: "latin-american", label: "Latin American", right: [925, 910, 873, 909, 896, 895, 867, 792, 918, 922, 931] }
+        Voice { id: "lithuanian", label: "Lithuanian", right: [926, 921, 836, 912, 907, 896, 821, 712, 905, 930, 939] }
+        Voice { id: "nigerian", label: "Nigerian", right: [878, 853, 774, 859, 836, 801, 766, 528, 861, 890, 902] }
+        Voice { id: "scottish", label: "Scottish", right: [899, 884, 865, 891, 873, 874, 827, 622, 905, 910, 915] }
+        Voice { id: "south-african", label: "South African", right: [918, 918, 878, 921, 895, 887, 832, 712, 920, 924, 936] }
+        Voice { id: "spanish", label: "Spanish", right: [887, 878, 828, 875, 856, 843, 778, 644, 869, 885, 901] }
+        Voice { id: "vietnamese", label: "Vietnamese", right: [813, 804, 723, 807, 775, 768, 674, 552, 788, 834, 850] }
     ]
 }
 
