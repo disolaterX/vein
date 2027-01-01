@@ -9,7 +9,7 @@ final class Cohere {
         // Without this ggml wakes the processor every 5 ms until Vein quits, even with no model loaded.
         setenv("GGML_METAL_NO_RESIDENCY", "1", 1)
         _ = transcribe_device_count()
-        // ggml's own cleanup at exit crashes while a model is loaded (ggml-metal-device.m, rsets assertion), so leave before it runs. Counting devices registers that cleanup first.
+        // ggml's own cleanup at exit can crash while a model is in use, so leave before it runs. Counting devices registers that cleanup first.
         atexit { _exit(0) }
     }()
 

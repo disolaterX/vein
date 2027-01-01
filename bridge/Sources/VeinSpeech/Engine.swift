@@ -34,8 +34,10 @@ final class Engine: @unchecked Sendable {
     /// Gets ready while the user is still speaking. Cohere's first run after a pause is slow.
     func warm() -> Bool {
         guard load() else { return false }
-        if case .cohere(let cohere) = model { _ = try? cohere.transcribe([Float](repeating: 0.01, count: 4800), language: "en") }
-        return true
+        guard case .cohere(let cohere) = model else { return true }
+        if (try? cohere.transcribe([Float](repeating: 0.01, count: 4800), language: "en")) != nil { return true }
+        unload()
+        return load()
     }
 
     /// Loads a model beside the current one, which stays in use until `adopt`.
